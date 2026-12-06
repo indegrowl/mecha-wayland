@@ -109,13 +109,15 @@ use std::collections::{HashMap, HashSet};
 use app::prelude::*;
 use atlas::{Atlas, Rescaled};
 use geometry::{Rect, Size};
-use gles::{Budget, Device};
+use backend::Device;
+use gles::Budget;
 use layout::prelude::*;
 use render::Scenes;
 use wayland::prelude::*;
 use window::prelude::*;
 
 pub mod lock;
+mod backend;
 mod seat;
 mod slots;
 
