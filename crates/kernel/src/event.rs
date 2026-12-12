@@ -41,6 +41,16 @@ pub enum Route {
 /// impl kernel::Event for Tapped {}
 /// ```
 ///
+/// Nor does a shared (`pub`) type that is both a resource and an event:
+/// both would be exported as `crate::Type` (conflicting impls of the hidden
+/// `OneExportName`):
+///
+/// ```compile_fail,E0119
+/// #[derive(kernel::Resource, kernel::Event)]
+/// #[repr(C)]
+/// pub struct Level(u32);
+/// ```
+///
 /// Nor does a generic event without `#[native]` (one name for many types
 /// can't be exported):
 ///

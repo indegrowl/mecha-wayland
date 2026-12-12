@@ -215,6 +215,7 @@ fn entry(
                 ),
                 provider: ::core::env!("CARGO_PKG_NAME"),
                 version: ::core::env!("CARGO_PKG_VERSION"),
+                module: ::core::module_path!(),
                 schema: #schema,
                 params: &[#(#entries),*],
                 slot: <#handle as #kernel::Resource>::__slot,

@@ -6,3 +6,4 @@ publish = false
 
 [dependencies]
 log.workspace = true
+kernel.workspace = true

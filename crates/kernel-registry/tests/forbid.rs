@@ -55,6 +55,7 @@ kernel_registry::export!(
         name: "forbid::Ping",
         provider: "forbid",
         version: "0",
+        module: "forbid",
         schema: &UNIT,
         params: &[],
         slot: || 7,
@@ -67,6 +68,7 @@ fn ping() -> Export {
         name: "forbid::Ping",
         provider: "forbid",
         version: "0",
+        module: "forbid",
         schema: &UNIT,
         params: &[],
         slot: || 7,
@@ -84,10 +86,11 @@ fn export_from_forbid_crate_is_collected() {
 }
 
 #[test]
-fn hash_ignores_provider_and_version() {
+fn hash_ignores_provider_version_and_module() {
     let other = Export {
         provider: "elsewhere",
         version: "9.9.9",
+        module: "elsewhere::deep",
         ..ping()
     };
     assert_eq!(ping().hash(), other.hash());

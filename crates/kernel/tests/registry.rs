@@ -43,6 +43,11 @@ fn rank_owned(_app: &mut App, query: String) -> Vec<u32> {
 }
 
 #[test]
+fn the_exports_build() {
+    kernel_testkit::assert_exports_build();
+}
+
+#[test]
 fn kernel_events_are_exported() {
     let exit = registry().unwrap().get("kernel::Exit").expect("Exit");
     assert_eq!(exit.kind, Kind::Event);
@@ -100,6 +105,8 @@ fn private_module_pub_type_is_exported() {
     let deep = registry().unwrap().get("kernel::Deep").expect("Deep");
     assert_eq!(deep.kind, Kind::Resource);
     assert_eq!((deep.slot)(), <inner::Deep as Resource>::__slot());
+    // Only in `module`, for error messages (this test binary is `registry`).
+    assert_eq!(deep.module, "registry::inner");
     // The module path is never part of the name.
     assert!(registry().unwrap().get("kernel::inner::Deep").is_none());
 }

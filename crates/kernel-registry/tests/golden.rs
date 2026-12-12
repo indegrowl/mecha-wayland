@@ -71,6 +71,7 @@ const RANK: Export = Export {
     name: "golden::rank",
     provider: "golden",
     version: "0.1.0",
+    module: "golden",
     schema: <Vec<u32> as Data>::SCHEMA,
     params: &[
         Param {

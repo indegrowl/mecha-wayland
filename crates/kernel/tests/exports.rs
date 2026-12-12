@@ -32,6 +32,7 @@ const fn event(name: &'static str, schema: &'static Schema) -> Export {
         name,
         provider: "kernel",
         version: "",
+        module: "kernel::lifecycle",
         schema,
         params: &[],
         slot: no_slot,

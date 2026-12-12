@@ -94,6 +94,9 @@ pub struct Export {
     pub name: &'static str,
     pub provider: &'static str,
     pub version: &'static str,
+    /// The `module_path!()` the entry was written in: for error messages
+    /// only, never hashed or looked up.
+    pub module: &'static str,
     pub schema: &'static Schema,
     pub params: &'static [Param],
     pub slot: fn() -> u32,
@@ -115,8 +118,8 @@ impl Schema {
 
 impl Export {
     /// The hash of what the export is: its kind, name, schema and params.
-    /// Never the provider or version, so a new provider of the same shape
-    /// matches.
+    /// Never the provider, version or module, so a new provider of the same
+    /// shape matches.
     pub const fn hash(&self) -> u64 {
         let mut h = Fnv::new().byte(self.kind as u8).str(self.name);
         h = h.u64(self.schema.hash).u32(self.params.len() as u32);

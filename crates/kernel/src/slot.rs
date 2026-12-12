@@ -26,6 +26,12 @@ pub mod __private {
     // deriving crate's `forbid(unsafe_code)`.
     pub use kernel_registry::{EventSchema, export, unsafe_impl_data, unsafe_impl_event_schema};
 
+    /// Written by both `#[derive(Resource)]` and `#[derive(Event)]` for a
+    /// shared type, which each export it as `crate::Type`: deriving both on
+    /// one type is two impls (E0119), not a duplicate name found at
+    /// registry build.
+    pub trait OneExportName {}
+
     /// The event slot of `E`, for its registry entry.
     pub fn event_slot<E: crate::Event>() -> u32 {
         match E::__route() {

@@ -160,6 +160,7 @@ fn entry(
             name: #name,
             provider: ::core::env!("CARGO_PKG_NAME"),
             version: ::core::env!("CARGO_PKG_VERSION"),
+            module: ::core::module_path!(),
             schema: #schema,
             params: &[],
             slot: #slot,
@@ -268,7 +269,13 @@ fn derive(
         match (kind.shared)(&kernel, input) {
             Ok(schema) => {
                 let entries = (kind.entries)(&kernel, &input.ident);
-                quote!(#schema #entries)
+                // Both derives export the type as `crate::Type`: two
+                // impls if a type derives both.
+                quote! {
+                    #schema
+                    #entries
+                    impl #kernel::__private::OneExportName for #name {}
+                }
             }
             Err(error) => error.into_compile_error(),
         }

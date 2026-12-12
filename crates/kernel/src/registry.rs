@@ -14,17 +14,23 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// The registry of `exports`, or the first name exported twice. Takes
-    /// each export's slot, so every slot exists from here on.
+    /// The registry of `exports`, or every name exported more than once.
+    /// Takes each export's slot, so every slot exists from here on.
     pub fn build(exports: &'static [Export]) -> Result<Registry, RegistryError> {
         let mut sorted: Vec<&'static Export> = exports.iter().collect();
-        sorted.sort_by_key(|export| export.name);
-        if let Some(pair) = sorted.windows(2).find(|pair| pair[0].name == pair[1].name) {
-            return Err(RegistryError {
-                name: pair[0].name,
-                first: (pair[0].provider, pair[0].version),
-                second: (pair[1].provider, pair[1].version),
-            });
+        // The whole key, not just the name: the error lists the entries
+        // of a name in this order, whatever the link order was.
+        sorted.sort_by_key(|export| (export.name, export.provider, export.version, export.module));
+        let duplicates: Vec<Duplicate> = sorted
+            .chunk_by(|a, b| a.name == b.name)
+            .filter(|run| run.len() > 1)
+            .map(|run| Duplicate {
+                name: run[0].name,
+                entries: run.iter().map(|export| Origin::of(export)).collect(),
+            })
+            .collect();
+        if !duplicates.is_empty() {
+            return Err(RegistryError { duplicates });
         }
         for export in &sorted {
             (export.slot)();
@@ -57,23 +63,83 @@ impl Registry {
     }
 }
 
-/// A name exported twice: by whom, `(provider, version)`, each time.
+/// Names exported more than once: the registry can't tell their entries
+/// apart. Each [`Duplicate`] once, sorted by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegistryError {
-    pub name: &'static str,
-    pub first: (&'static str, &'static str),
-    pub second: (&'static str, &'static str),
+    pub duplicates: Vec<Duplicate>,
 }
 
-impl fmt::Display for RegistryError {
+/// One name exported more than once, with every entry exporting it, sorted
+/// by provider, version and module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Duplicate {
+    pub name: &'static str,
+    pub entries: Vec<Origin>,
+}
+
+/// Where an entry came from, to find it by: what it is, the module it was
+/// written in, and the provider and version of its crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Origin {
+    pub kind: Kind,
+    pub provider: &'static str,
+    pub version: &'static str,
+    pub module: &'static str,
+}
+
+impl Origin {
+    fn of(export: &Export) -> Origin {
+        Origin {
+            kind: export.kind,
+            provider: export.provider,
+            version: export.version,
+            module: export.module,
+        }
+    }
+}
+
+impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (p1, v1) = self.first;
-        let (p2, v2) = self.second;
         write!(
             f,
-            "{} is exported twice: by {p1} {v1} and {p2} {v2}",
-            self.name
+            "{:?} in {} by {} {}",
+            self.kind, self.module, self.provider, self.version
         )
+    }
+}
+
+/// `shell::Lux is exported twice: Resource in shell::a by shell 0.3 and
+/// Resource in shell::b by shell 0.3`.
+impl fmt::Display for Duplicate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.entries.len() {
+            2 => write!(f, "{} is exported twice: ", self.name)?,
+            n => write!(f, "{} is exported {n} times: ", self.name)?,
+        }
+        let last = self.entries.len() - 1;
+        for (i, origin) in self.entries.iter().enumerate() {
+            match i {
+                0 => {}
+                _ if i == last => f.write_str(" and ")?,
+                _ => f.write_str(", ")?,
+            }
+            write!(f, "{origin}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Every duplicate, `; `-separated.
+impl fmt::Display for RegistryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, duplicate) in self.duplicates.iter().enumerate() {
+            if i > 0 {
+                f.write_str("; ")?;
+            }
+            write!(f, "{duplicate}")?;
+        }
+        Ok(())
     }
 }
 
