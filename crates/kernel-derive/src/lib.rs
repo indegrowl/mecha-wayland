@@ -75,8 +75,9 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
 }
 
 /// Makes a type shareable with plugins: writes `impl Data` with the type's
-/// schema. On structs (named, tuple or unit fields) and field-less enums;
-/// never generic. A struct whose fields are all plain must be `#[repr(C)]`
+/// schema. On structs (named, tuple or unit fields) and field-less enums,
+/// whose variants are identified by index in declaration order (explicit
+/// discriminants are not in the hash); never generic. A struct whose fields are all plain must be `#[repr(C)]`
 /// with no padding, whatever its visibility.
 // Follows the `kernel::Data` trait's docs on that page.
 #[proc_macro_derive(Data)]
@@ -103,9 +104,10 @@ pub fn derive_data(input: TokenStream) -> TokenStream {
 /// `&mut App`, whose other parameters are plain names with owned or `&T`
 /// types, and whose result is owned. It refuses, each with its own error:
 /// a method; a generic (or `impl Trait`), `async`, `const`, `unsafe` or
-/// `extern` function; a parameter that is a pattern; `&mut` at any depth
-/// of a later parameter; and a reference or a lifetime at any depth of
-/// the result.
+/// `extern` function; a parameter that is a pattern; `&mut` or a tuple
+/// (`()` included) at any depth of a later parameter; and a reference, a
+/// lifetime or a tuple at any depth of the result, but for a whole result
+/// of `()`.
 // Follows the `kernel::call` re-export's docs on that page, which say
 // what a call is and show one.
 #[proc_macro_attribute]

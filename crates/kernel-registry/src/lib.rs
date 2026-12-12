@@ -30,6 +30,13 @@
 pub struct Schema {
     pub name: &'static str,
     pub shape: Shape,
+    /// Whether the field types are all plain: fixed size, no pointers.
+    ///
+    /// A property of the field types only, never of the type's layout. A
+    /// byte layout (`#[repr(C)]`, no padding) is guaranteed only for a
+    /// [`Data`] type, and so for a resource [`Export::mapped`] says is
+    /// mapped. An event's schema can be plain without either: part 9 must
+    /// never byte-copy a value on `plain` alone.
     pub plain: bool,
     pub hash: u64,
 }
@@ -59,7 +66,9 @@ pub enum Shape {
     Vec(&'static Schema),
     Option(&'static Schema),
     Struct(&'static [Field]),
-    /// A fieldless enum, by variant name.
+    /// A fieldless enum, by variant name. A variant is identified by its
+    /// index, in declaration order: explicit discriminants (`A = 5`) are
+    /// not in the schema or the hash.
     Enum(&'static [&'static str]),
 }
 

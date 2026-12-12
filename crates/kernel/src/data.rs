@@ -23,6 +23,9 @@ use kernel_registry::{Schema, Shape};
 /// On a struct (named, tuple or unit fields) or a field-less enum,
 /// `#[derive(Data)]` writes the impl: the schema is named after the crate
 /// and the type (`my_crate::Point`), and each field must be `Data` itself.
+/// An enum's variants go over by index, in declaration order: explicit
+/// discriminants (`A = 5`) are neither shared nor hashed, so reordering
+/// variants changes the schema and renumbering them does not.
 /// `#[derive(Resource)]` writes the same impl for a `pub` type that is not
 /// `#[native]`, so it doesn't derive `Data` too. `#[derive(Event)]` checks
 /// the fields of such a type the same way but does not make it `Data`:

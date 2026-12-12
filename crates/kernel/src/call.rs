@@ -76,6 +76,16 @@ use crate::{App, Resource};
 /// fn dim(_app: &mut App, on: bool) {}
 /// ```
 ///
+/// A tuple parameter, `()` included ("tuples can't be shared with plugins:
+/// use a #[derive(Data)] struct"); `()` is only a result:
+///
+/// ```compile_fail
+/// use kernel::{App, call};
+///
+/// #[call]
+/// fn odd(_app: &mut App, _unit: ()) {}
+/// ```
+///
 /// A generic function (a replacement has one signature):
 ///
 /// ```compile_fail

@@ -15,8 +15,10 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
     AttrStyle, Attribute, Error, FnArg, Ident, ItemFn, Lifetime, Meta, Pat, PatType, Result,
-    ReturnType, Signature, Type, TypeImplTrait, TypeReference, Visibility,
+    ReturnType, Signature, Type, TypeImplTrait, TypeReference, TypeTuple, Visibility,
 };
+
+use crate::data::NO_TUPLE;
 
 const NOT_GENERIC: &str = "a #[call] function can't be generic: a replacement has one signature";
 const FIRST_PARAMETER: &str = "a #[call] function's first parameter must be `&mut App`";
@@ -289,7 +291,11 @@ fn check(sig: &Signature) -> Result<Vec<Param<'_>>> {
         Refusals::find(&param.whole.ty, false)?;
     }
     if let ReturnType::Type(_, result) = &sig.output {
-        Refusals::find(result, true)?;
+        // `()` is the one tuple a call has: as its whole result.
+        let unit = matches!(&**result, Type::Tuple(tuple) if tuple.elems.is_empty());
+        if !unit {
+            Refusals::find(result, true)?;
+        }
     }
     Ok(params)
 }
@@ -377,6 +383,13 @@ impl<'ast> Visit<'ast> for Refusals {
     fn visit_type_impl_trait(&mut self, generic: &'ast TypeImplTrait) {
         self.refuse(generic, NOT_GENERIC);
     }
+
+    // As for a shared type's fields: `()` is `Data` for a call's result
+    // only, and other tuples aren't `Data`.
+    fn visit_type_tuple(&mut self, tuple: &'ast TypeTuple) {
+        self.refuse(tuple, NO_TUPLE);
+        visit::visit_type_tuple(self, tuple);
+    }
 }
 
 #[cfg(test)]
@@ -447,6 +460,29 @@ mod tests {
             quote! { fn bump(app: &mut App, count: Option<&mut u32>) {} },
         ] {
             assert_eq!(refusal(item), NO_MUT_PARAMETER);
+        }
+    }
+
+    #[test]
+    fn a_tuple_parameter_is_refused() {
+        for item in [
+            quote! { fn odd(app: &mut App, unit: ()) {} },
+            quote! { fn odd(app: &mut App, pair: (u32, u32)) {} },
+            quote! { fn odd(app: &mut App, unit: &()) {} },
+            quote! { fn odd(app: &mut App, units: Vec<()>) {} },
+        ] {
+            assert_eq!(refusal(item), NO_TUPLE);
+        }
+    }
+
+    #[test]
+    fn a_tuple_in_the_result_is_refused_but_unit() {
+        accepts(quote! { fn ping(app: &mut App) -> () {} });
+        for item in [
+            quote! { fn pair(app: &mut App) -> (u32, u32) { (0, 0) } },
+            quote! { fn maybe(app: &mut App) -> Option<()> { None } },
+        ] {
+            assert_eq!(refusal(item), NO_TUPLE);
         }
     }
 

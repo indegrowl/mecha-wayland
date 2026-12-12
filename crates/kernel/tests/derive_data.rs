@@ -1,5 +1,6 @@
-//! `#[derive(Data)]`, and the `Data` impl `#[derive(Resource)]` and
-//! `#[derive(Event)]` write for `pub` types.
+//! `#[derive(Data)]`, the `Data` impl `#[derive(Resource)]` writes for `pub`
+//! types, and the `EventSchema` impl (not `Data`) `#[derive(Event)]` writes
+//! for them.
 
 #![allow(dead_code)]
 
@@ -72,6 +73,34 @@ fn enum_schema_lists_variants() {
     };
     assert_eq!(variants, ["Auto", "Manual"]);
     assert!(!schema.plain);
+}
+
+#[test]
+fn enum_variants_go_by_index_not_discriminant() {
+    mod plain {
+        #[derive(kernel::Data)]
+        pub enum Mode {
+            Auto,
+            Manual,
+        }
+    }
+    mod numbered {
+        #[derive(kernel::Data)]
+        pub enum Mode {
+            Auto = 5,
+            Manual = 9,
+        }
+    }
+    mod swapped {
+        #[derive(kernel::Data)]
+        pub enum Mode {
+            Manual,
+            Auto,
+        }
+    }
+    let hash = <plain::Mode as Data>::SCHEMA.hash;
+    assert_eq!(<numbered::Mode as Data>::SCHEMA.hash, hash);
+    assert_ne!(<swapped::Mode as Data>::SCHEMA.hash, hash);
 }
 
 #[test]

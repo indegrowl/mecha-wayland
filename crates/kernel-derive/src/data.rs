@@ -1,11 +1,17 @@
-//! The `Data` impl: written by `#[derive(Data)]`, and by `#[derive(Resource)]`
-//! and `#[derive(Event)]` for `pub` types that are not `#[native]`.
+//! The schema impls: `Data`, written by `#[derive(Data)]` and by
+//! `#[derive(Resource)]` for `pub` types that are not `#[native]`; and the
+//! hidden `EventSchema`, never `Data`, written by `#[derive(Event)]` for such
+//! types.
 
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Data, DeriveInput, Fields, TypeTuple};
+
+/// The refusal of a tuple in a shared type's field or a call's parameter.
+pub(crate) const NO_TUPLE: &str =
+    "tuples can't be shared with plugins: use a #[derive(Data)] struct";
 
 /// `unsafe impl Data for T`, through `unsafe_impl_data!`, and its checks.
 ///
@@ -104,10 +110,7 @@ fn write(
         let mut tuples = Tuples::default();
         tuples.visit_type(&field.ty);
         if let Some(span) = tuples.first {
-            errors.push(syn::Error::new(
-                span,
-                "tuples can't be shared with plugins: use a #[derive(Data)] struct",
-            ));
+            errors.push(syn::Error::new(span, NO_TUPLE));
         }
     }
     errors.finish()?;
