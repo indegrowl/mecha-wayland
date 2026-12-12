@@ -23,8 +23,26 @@ use kernel_registry::{Schema, Shape};
 /// On a struct (named, tuple or unit fields) or a field-less enum,
 /// `#[derive(Data)]` writes the impl: the schema is named after the crate
 /// and the type (`my_crate::Point`), and each field must be `Data` itself.
-/// `#[derive(Resource)]` and `#[derive(Event)]` write the same impl for a
-/// `pub` type that is not `#[native]`, so those don't derive `Data` too.
+/// `#[derive(Resource)]` writes the same impl for a `pub` type that is not
+/// `#[native]`, so it doesn't derive `Data` too. `#[derive(Event)]` checks
+/// the fields of such a type the same way but does not make it `Data`:
+/// events are copied, so they skip the `#[repr(C)]` and padding checks, and
+/// an event can't be a field of another shared type ("`Moved` can't be
+/// shared with plugins"). Use a `#[derive(Data)]` struct there:
+///
+/// ```compile_fail
+/// #[derive(kernel::Event)]
+/// pub struct Moved {
+///     x: u32,
+///     y: u8,
+/// }
+///
+/// #[derive(kernel::Resource)]
+/// #[repr(C)]
+/// pub struct Last {
+///     m: Moved,
+/// }
+/// ```
 ///
 /// ```
 /// #[derive(kernel::Data)]

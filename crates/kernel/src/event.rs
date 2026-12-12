@@ -4,6 +4,8 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+use kernel_registry::Schema;
+
 use crate::{App, Resource};
 
 /// Where an event type's systems hang: its own event slot, or, for
@@ -15,6 +17,15 @@ pub enum Route {
     Event(u32),
     /// A resource's change, by its resource slot.
     Changed(u32),
+}
+
+/// The schema of a shared (`pub`, not `#[native]`) event, which
+/// `#[derive(Event)]` writes. Not [`Data`](crate::Data): an event is
+/// copied, never mapped, so it skips `Data`'s `#[repr(C)]` and padding
+/// checks, and must not be a field of a type that is mapped.
+#[doc(hidden)]
+pub trait EventSchema: 'static {
+    const SCHEMA: &'static Schema;
 }
 
 /// A message the [`App`] routes to the systems on its type.

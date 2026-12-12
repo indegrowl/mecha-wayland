@@ -30,7 +30,7 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
             cell: "SlotCell",
             generic_fn: "generic_slot",
             generic_error: "a generic resource can't be exported (one name for many types): mark it #[native]",
-            need_repr_c: true,
+            shared: |kernel, input| data::schema_impl(kernel, input, true),
         },
         |_, slot| {
             quote! {
@@ -46,8 +46,10 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 /// numbers the type among events. The only way to implement `Event`.
 ///
 /// A generic type must be marked `#[native]`, as for `Resource`. A `pub`
-/// type that is not `#[native]` also gets the `Data` impl, as for
-/// `Resource`, without the `#[repr(C)]` check: events are copied.
+/// type that is not `#[native]` gets its schema through a hidden trait, not
+/// `Data`: its fields are checked as for `Resource`, without the
+/// `#[repr(C)]` and padding checks, since events are copied. So an event
+/// can't be a field of another shared type: use a `#[derive(Data)]` struct.
 #[proc_macro_derive(Event, attributes(native))]
 pub fn derive_event(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -58,7 +60,7 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
             cell: "EventSlotCell",
             generic_fn: "generic_event_slot",
             generic_error: "a generic event can't be exported (one name for many types): mark it #[native]",
-            need_repr_c: false,
+            shared: data::event_schema_impl,
         },
         |kernel, slot| {
             quote! {
@@ -133,14 +135,14 @@ struct Kind {
     generic_fn: &'static str,
     /// The error on a generic type without `#[native]`.
     generic_error: &'static str,
-    /// Whether a shared type must be `#[repr(C)]` (resources are mapped,
-    /// events copied).
-    need_repr_c: bool,
+    /// The schema impl of a shared (`pub`, not `#[native]`) type: `Data`
+    /// for a resource, the hidden `EventSchema` for an event.
+    shared: fn(&TokenStream2, &DeriveInput) -> syn::Result<TokenStream2>,
 }
 
 /// The impl of `kind`'s trait for `input`: `method` builds its items from
 /// the kernel path and an expression for the type's slot. A `pub` type that
-/// is not `#[native]` gets its `Data` impl too.
+/// is not `#[native]` gets its schema too.
 fn derive(
     input: &DeriveInput,
     kind: &Kind,
@@ -181,8 +183,7 @@ fn derive(
 
     // Generic and not native was refused above.
     let shared = if matches!(input.vis, Visibility::Public(_)) && !native {
-        data::schema_impl(&kernel, input, kind.need_repr_c)
-            .unwrap_or_else(syn::Error::into_compile_error)
+        (kind.shared)(&kernel, input).unwrap_or_else(syn::Error::into_compile_error)
     } else {
         TokenStream2::new()
     };

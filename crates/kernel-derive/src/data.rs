@@ -14,10 +14,9 @@ use syn::{Data, DeriveInput, Fields, TypeTuple};
 /// on the field's type, so a field that isn't `Data` fails there once, with
 /// the trait's message.
 ///
-/// With `need_repr_c` (resources and `Data` structs; never events, which are
-/// copied), a struct whose fields are all plain must be `#[repr(C)]` and
-/// have no padding: two `const` asserts, which only fire when the schema is
-/// plain.
+/// With `need_repr_c` (resources and `Data` structs), a struct whose fields
+/// are all plain must be `#[repr(C)]` and have no padding: two `const`
+/// asserts, which only fire when the schema is plain.
 ///
 /// Refused before any type check: generics, unions, enums with data, and a
 /// tuple anywhere in a field's type (`()` is `Data` for call results only).
@@ -25,6 +24,33 @@ pub(crate) fn schema_impl(
     kernel: &TokenStream2,
     input: &DeriveInput,
     need_repr_c: bool,
+) -> syn::Result<TokenStream2> {
+    write(kernel, input, need_repr_c, quote!(#kernel::Data))
+}
+
+/// An event's schema: `impl EventSchema for T`, never `Data`. Its fields are
+/// checked as for `Data`, without `#[repr(C)]` or padding asserts (events
+/// are copied). Not being `Data`, an event can't be a field of a shared type,
+/// where it would be mapped without those checks.
+pub(crate) fn event_schema_impl(
+    kernel: &TokenStream2,
+    input: &DeriveInput,
+) -> syn::Result<TokenStream2> {
+    write(
+        kernel,
+        input,
+        false,
+        quote!(#kernel::__private::EventSchema),
+    )
+}
+
+/// The schema impl of `schema_trait` for `input`, and with `need_repr_c` the
+/// asserts (only for `Data`, whose `SCHEMA` they read).
+fn write(
+    kernel: &TokenStream2,
+    input: &DeriveInput,
+    need_repr_c: bool,
+    schema_trait: TokenStream2,
 ) -> syn::Result<TokenStream2> {
     let name = &input.ident;
     if !input.generics.params.is_empty() {
@@ -57,7 +83,7 @@ pub(crate) fn schema_impl(
             errors.finish()?;
             let variants = e.variants.iter().map(|v| v.ident.to_string());
             return Ok(quote! {
-                impl #kernel::Data for #name {
+                impl #schema_trait for #name {
                     const SCHEMA: &'static #kernel::registry::Schema =
                         &#kernel::registry::Schema::new(
                             #schema_name,
@@ -94,7 +120,7 @@ pub(crate) fn schema_impl(
         }
     });
     let data_impl = quote! {
-        impl #kernel::Data for #name {
+        impl #schema_trait for #name {
             const SCHEMA: &'static #kernel::registry::Schema =
                 &#kernel::registry::Schema::new(
                     #schema_name,

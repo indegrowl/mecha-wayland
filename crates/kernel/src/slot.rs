@@ -20,7 +20,7 @@ pub mod __private {
 
     // What `#[call]` writes calls these.
     pub use crate::call::{call_handle, set_call};
-    pub use crate::event::Route;
+    pub use crate::event::{EventSchema, Route};
 
     /// One kind of type's slots: a counter for the plain types and a map
     /// for the generic ones.

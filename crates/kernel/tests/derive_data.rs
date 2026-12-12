@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+use kernel::__private::EventSchema;
 use kernel::registry::Shape;
 use kernel::{Data, Event, Resource};
 
@@ -132,11 +133,13 @@ fn event_without_repr_c() {
         x: u32,
         y: u8,
     }
-    assert!(<Moved as Data>::SCHEMA.plain);
+    let schema = <Moved as EventSchema>::SCHEMA;
+    assert_eq!(schema.name, "kernel::Moved");
+    assert!(schema.plain);
 }
 
 #[test]
 fn kernel_events_have_schemas() {
-    assert_eq!(<kernel::Exit as Data>::SCHEMA.name, "kernel::Exit");
-    assert_eq!(<kernel::Tick as Data>::SCHEMA.name, "kernel::Tick");
+    assert_eq!(<kernel::Exit as EventSchema>::SCHEMA.name, "kernel::Exit");
+    assert_eq!(<kernel::Tick as EventSchema>::SCHEMA.name, "kernel::Tick");
 }
