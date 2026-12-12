@@ -6,7 +6,7 @@ mod scenarios {
     use kernel_bench::{
         App, R0, R1, R2, READERS, Res, ResMut, chain_1000, chain_app, evict, full_app, insert_all,
         interleaved_16x1000, interleaved_app, listened_app, one_type_1000, one_type_app, settle,
-        shuffled, untracked_app, write_all_and_settle,
+        shuffled, tick_app, untracked_app, write_all_and_settle,
     };
 
     fn app(c: &mut Criterion) {
@@ -113,6 +113,22 @@ mod scenarios {
         group.finish();
     }
 
+    fn tick(c: &mut Criterion) {
+        let mut group = c.benchmark_group("tick");
+
+        let mut app = tick_app(0);
+        group.bench_function("empty", |b| {
+            b.iter(|| kernel_bench::tick(black_box(&mut app)))
+        });
+
+        let mut app = tick_app(10);
+        group.bench_function("systems_10", |b| {
+            b.iter(|| kernel_bench::tick(black_box(&mut app)))
+        });
+
+        group.finish();
+    }
+
     fn drain(c: &mut Criterion) {
         let mut group = c.benchmark_group("drain");
 
@@ -180,9 +196,9 @@ mod scenarios {
     }
 
     #[cfg(not(feature = "new"))]
-    criterion_group!(benches, app, resource, event, drain);
+    criterion_group!(benches, app, resource, event, drain, tick);
     #[cfg(feature = "new")]
-    criterion_group!(benches, app, resource, event, drain, call);
+    criterion_group!(benches, app, resource, event, drain, call, tick);
 }
 
 #[cfg(any(feature = "old", feature = "new"))]

@@ -5,8 +5,8 @@
 #![cfg(any(feature = "old", feature = "new"))]
 
 use kernel_bench::{
-    App, Count, chain_1000, chain_app, interleaved_16x1000, interleaved_app, listened_app,
-    one_type_1000, one_type_app, settle, untracked_app, write_all_and_settle,
+    App, Bumps, Count, chain_1000, chain_app, interleaved_16x1000, interleaved_app, listened_app,
+    one_type_1000, one_type_app, settle, tick, tick_app, untracked_app, write_all_and_settle,
 };
 
 /// How much `Count` grows when `iteration` runs once on `app`.
@@ -56,4 +56,22 @@ fn draining_all_runs_each_listener_once() {
 fn untracked_writes_run_nothing() {
     let mut app = untracked_app();
     assert_eq!(count_delta(&mut app, write_all_and_settle), 0);
+}
+
+#[test]
+fn tick_runs_the_tick_systems_and_one_drain() {
+    let mut app = tick_app(10);
+    let bumps = app.resource::<Bumps>().0;
+    let count = app.resource::<Count>().0;
+    for _ in 0..5 {
+        tick(&mut app);
+    }
+    assert_eq!(app.resource::<Bumps>().0 - bumps, 50);
+    assert_eq!(app.resource::<Count>().0 - count, 5);
+}
+
+#[test]
+fn empty_tick_does_nothing_visible() {
+    let mut app = tick_app(0);
+    assert_eq!(count_delta(&mut app, tick), 0);
 }

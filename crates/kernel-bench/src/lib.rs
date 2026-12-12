@@ -15,9 +15,9 @@
 compile_error!("kernel-bench: enable exactly one of the `old` and `new` features");
 
 #[cfg(all(feature = "old", not(feature = "new")))]
-pub use app::{App, OnChanged, Res, ResMut};
+pub use app::{App, OnChanged, Res, ResMut, Tick};
 #[cfg(all(feature = "new", not(feature = "old")))]
-pub use kernel::{App, OnChanged, Res, ResMut};
+pub use kernel::{App, OnChanged, Res, ResMut, Tick};
 
 /// Declares the resource types `$r(pub u64)`, the way each side wants:
 /// `impl Resource` on the old `app`, the derive on the kernel.
@@ -129,7 +129,7 @@ sixteen!(
 );
 
 #[cfg(any(feature = "old", feature = "new"))]
-resources!(Count);
+resources!(Count, Bumps);
 
 #[cfg(any(feature = "old", feature = "new"))]
 events!(Chain(u32));
@@ -381,4 +381,30 @@ pub fn evict() {
         buf.fill(fill);
         std::hint::black_box(buf.as_slice());
     });
+}
+
+/// `tick/empty` and `tick/systems_10`: a [`counting_app`] plus [`Bumps`],
+/// with `systems` `Tick` systems each bumping `Bumps`, and one
+/// `OnChanged<Bumps>` system counting, so each tick's drain does work.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn tick_app(systems: usize) -> App {
+    fn bump(app: &mut App, _: &Tick) {
+        app.resource_mut::<Bumps>().0 += 1;
+    }
+    let mut app = counting_app();
+    app.insert_resource(Bumps(0));
+    for _ in 0..systems {
+        app.system::<Tick>(bump);
+    }
+    app.system::<OnChanged<Bumps>>(count::<OnChanged<Bumps>>);
+    // One tick settles the insert's changed flag.
+    tick(&mut app);
+    app
+}
+
+/// One tick: `Tick` (and, on the old side, `PostTick`), then everything
+/// they caused and the drain.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn tick(app: &mut App) {
+    app.tick();
 }
