@@ -1,15 +1,30 @@
 //! The `App`: the program's state.
 
-use crate::Resource;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use crate::event::Route;
 use crate::query::Query;
+use crate::queue::{EventEntry, Job};
 use crate::resource::{ResourceMut, Resources};
+use crate::system::{ChangedEntry, SystemId};
+use crate::table::SlotTable;
+use crate::{Event, Resource};
 
 /// The program's state.
 ///
-/// Holds the resources for now; later kernel parts add systems, events,
-/// the registry and the tree.
+/// Holds the resources, the systems and the event queue; later kernel
+/// parts add the registry and the tree.
 pub struct App {
     resources: Resources,
+    /// Each sent event type's systems and buffer, by event slot.
+    pub(crate) events: SlotTable<EventEntry>,
+    /// Each resource's `OnChanged` systems, by resource slot.
+    pub(crate) changed_systems: SlotTable<ChangedEntry>,
+    /// The one FIFO queue, across all event types.
+    queue: VecDeque<Job>,
+    /// What [`App::has_pending_work`] also asks.
+    pending: Vec<fn(&App) -> bool>,
 }
 
 impl std::fmt::Debug for App {
@@ -29,6 +44,10 @@ impl App {
     pub const fn new() -> Self {
         Self {
             resources: Resources::new(),
+            events: SlotTable::new(),
+            changed_systems: SlotTable::new(),
+            queue: VecDeque::new(),
+            pending: Vec::new(),
         }
     }
 
@@ -117,5 +136,107 @@ impl App {
     #[doc(hidden)]
     pub fn __drain_resource_changes(&mut self, f: impl FnMut(u32)) {
         self.resources.drain_changed(f);
+    }
+
+    /// Run `f` on every `E` flushed from now on, after the systems added
+    /// for `E` before it. [`App::add_system`] without the id, for chains.
+    pub fn system<E: Event>(&mut self, f: impl Fn(&mut App, &E) + 'static) -> &mut Self {
+        self.add_system(f);
+        self
+    }
+
+    /// Run `f` on every `E` flushed from now on, after the systems added
+    /// for `E` before it, including during the dispatch that adds it.
+    /// The id is for [`App::remove_system`].
+    pub fn add_system<E: Event>(&mut self, f: impl Fn(&mut App, &E) + 'static) -> SystemId {
+        let route = E::__route();
+        let index = match route {
+            Route::Event(slot) => {
+                if !self.events.contains(slot) {
+                    self.events.insert(slot, EventEntry::new::<E>());
+                }
+                let entry = self.events.get_mut(slot).expect("inserted above");
+                entry.push::<E>(Rc::new(f))
+            }
+            Route::Changed(slot) => {
+                if !self.changed_systems.contains(slot) {
+                    self.changed_systems.insert(slot, ChangedEntry::new());
+                }
+                let entry = self.changed_systems.get_mut(slot).expect("inserted above");
+                entry.push(E::__erase_changed(Rc::new(f)))
+            }
+        };
+        SystemId::new(route, index)
+    }
+
+    /// Stop running the system `id` names, at once, even partway through
+    /// a dispatch. An id already removed, or one whose slot or index this
+    /// app lacks, is a no-op. Ids are not checked against their app: one
+    /// from another app that names a place this app has removes the
+    /// system there.
+    pub fn remove_system(&mut self, id: SystemId) {
+        match id.route() {
+            Route::Event(slot) => {
+                if let Some(entry) = self.events.get_mut(slot) {
+                    entry.remove(id.index());
+                }
+            }
+            Route::Changed(slot) => {
+                if let Some(entry) = self.changed_systems.get_mut(slot) {
+                    entry.remove(id.index());
+                }
+            }
+        }
+    }
+
+    /// Queue `event` for `E`'s systems; nothing runs until
+    /// [`App::flush`]. Dropped here if `E` has no systems now, so a
+    /// system added between the send and the flush doesn't see it.
+    pub fn send<E: Event>(&mut self, event: E) {
+        match E::__route() {
+            Route::Event(slot) => {
+                let Some(entry) = self.events.get_mut(slot) else {
+                    return;
+                };
+                if entry.live == 0 {
+                    return;
+                }
+                entry.typed_mut::<E>().buffer.push_back(event);
+                self.queue.push_back(Job::Event(slot));
+            }
+            Route::Changed(slot) => {
+                if self
+                    .changed_systems
+                    .get(slot)
+                    .is_some_and(|entry| entry.live > 0)
+                {
+                    self.queue.push_back(Job::Changed(slot));
+                }
+            }
+        }
+    }
+
+    /// Dispatch queued events in send order, across all types, until the
+    /// queue is empty: events sent along the way run too, after those
+    /// already queued. Within an event, systems run in the order added.
+    /// A system may flush: the nested flush takes the queue from where it
+    /// is, and each event still dispatches once.
+    pub fn flush(&mut self) {
+        while let Some(job) = self.queue.pop_front() {
+            job.run(self);
+        }
+    }
+
+    /// Have [`App::has_pending_work`] also ask `f`: for work outside the
+    /// queue, such as requests buffered but not yet sent.
+    pub fn pending_check(&mut self, f: fn(&App) -> bool) -> &mut Self {
+        self.pending.push(f);
+        self
+    }
+
+    /// Whether work is left for another flush: a queued event, or
+    /// anything a [`App::pending_check`] reports.
+    pub fn has_pending_work(&self) -> bool {
+        !self.queue.is_empty() || self.pending.iter().any(|check| check(self))
     }
 }

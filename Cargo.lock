@@ -626,6 +626,7 @@ dependencies = [
  "kernel-derive",
  "kernel-testkit",
  "log",
+ "smallvec",
 ]
 
 [[package]]

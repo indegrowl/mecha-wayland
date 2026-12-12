@@ -10,8 +10,10 @@ extern crate self as kernel;
 mod app;
 mod event;
 mod query;
+mod queue;
 mod resource;
 mod slot;
+mod system;
 mod table;
 
 pub use app::App;
@@ -22,3 +24,4 @@ pub use query::{Query, Res, ResMut};
 pub use resource::{Resource, ResourceMut};
 #[doc(hidden)]
 pub use slot::__private;
+pub use system::SystemId;
