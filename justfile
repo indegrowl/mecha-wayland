@@ -17,18 +17,20 @@ test:
 # What must pass before a commit: formatting, then tests.
 check: fmt-check test
 
-ci_crates := "-p kernel -p kernel-derive -p shm -p kernel-testkit -p kernel-bench"
+ci_crates := "-p kernel -p kernel-derive -p shm -p kernel-testkit -p kernel-bench -p kernel-registry"
 
 # What CI runs on the fork: checks for the kernel crates only, formatting
 # included (no benches run). Other crates join as they move onto the kernel.
 ci:
     cargo fmt {{ci_crates}} --check
-    cargo clippy -p kernel -p kernel-derive -p shm -p kernel-testkit --all-targets -- -D warnings
+    cargo clippy -p kernel -p kernel-derive -p shm -p kernel-testkit -p kernel-registry --all-targets -- -D warnings
     # No feature must still build: workspace-wide commands build it that way.
     cargo clippy -p kernel-bench --all-targets -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features old -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features new -- -D warnings
-    cargo test -p kernel -p kernel-derive -p shm -p kernel-testkit
+    cargo test -p kernel -p kernel-derive -p shm -p kernel-testkit -p kernel-registry
+    # linkme does not build for wasm32: the registry must still check there.
+    cargo check -p kernel-registry --tests --target wasm32-unknown-unknown
     # Each bench scenario does the same work on both sides.
     cargo test -p kernel-bench --features old
     cargo test -p kernel-bench --features new

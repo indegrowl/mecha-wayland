@@ -1,0 +1,9 @@
+[package]
+name = "kernel-registry"
+version = "0.1.0"
+edition = "2024"
+
+# linkme does not build for wasm32: there the export slice does not exist and
+# `export!` only type-checks its expression.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+linkme.workspace = true

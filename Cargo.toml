@@ -64,6 +64,7 @@ members = [
     "crates/kernel-testkit",
     "crates/kernel-bench",
     "crates/kernel-derive",
+    "crates/kernel-registry",
 ]
 resolver = "3"
 
@@ -95,6 +96,7 @@ kernel = { path = "crates/kernel" }
 shm = { path = "crates/shm" }
 kernel-testkit = { path = "crates/kernel-testkit" }
 kernel-derive = { path = "crates/kernel-derive" }
+kernel-registry = { path = "crates/kernel-registry" }
 chrono = "0.4"
 criterion = { version = "0.8", default-features = false, features = [
     "cargo_bench_support",
@@ -106,6 +108,7 @@ io-uring = "0.7"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libloading = "0.8"
+linkme = "0.3"
 log = "0.4"
 png = "0.18"
 proc-macro-crate = "3"
