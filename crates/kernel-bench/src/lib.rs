@@ -15,9 +15,9 @@
 compile_error!("kernel-bench: enable exactly one of the `old` and `new` features");
 
 #[cfg(all(feature = "old", not(feature = "new")))]
-pub use app::{App, Res, ResMut};
+pub use app::{App, OnChanged, Res, ResMut};
 #[cfg(all(feature = "new", not(feature = "old")))]
-pub use kernel::{App, Res, ResMut};
+pub use kernel::{App, OnChanged, Res, ResMut};
 
 /// Declares the resource types `$r(pub u64)`, the way each side wants:
 /// `impl Resource` on the old `app`, the derive on the kernel.
@@ -38,7 +38,28 @@ macro_rules! resources {
     )*};
 }
 
-/// Declares the 64 resources `R0`..`R63`, [`insert_all`] and [`READERS`].
+/// Declares the event types `$e(pub $t)`, the way each side wants: `impl
+/// Signal` on the old `app` (its systems and `signal` are the kernel's
+/// events), the derive on the kernel.
+#[cfg(all(feature = "old", not(feature = "new")))]
+macro_rules! events {
+    ($($e:ident($t:ty)),* $(,)?) => {$(
+        /// A bench event.
+        pub struct $e(pub $t);
+        impl app::Signal for $e {}
+    )*};
+}
+#[cfg(all(feature = "new", not(feature = "old")))]
+macro_rules! events {
+    ($($e:ident($t:ty)),* $(,)?) => {$(
+        /// A bench event.
+        #[derive(kernel::Event)]
+        pub struct $e(pub $t);
+    )*};
+}
+
+/// Declares the 64 resources `R0`..`R63`, [`insert_all`], [`READERS`],
+/// [`write_all`] and [`listen_changed_all`].
 #[cfg(any(feature = "old", feature = "new"))]
 macro_rules! sixty_four {
     ($($r:ident = $n:literal),* $(,)?) => {
@@ -51,7 +72,132 @@ macro_rules! sixty_four {
 
         /// One reader per resource: `READERS[n]` returns `Rn`'s value.
         pub const READERS: [fn(&App) -> u64; 64] = [$(|app: &App| app.resource::<$r>().0),*];
+
+        /// Writes each of `R0`..`R63` once, flagging all 64 changed.
+        pub fn write_all(app: &mut App) {
+            $(app.resource_mut::<$r>().0 += 1;)*
+        }
+
+        /// Registers one counting `OnChanged<Rn>` system on each of
+        /// `R0`..`R63`.
+        pub fn listen_changed_all(app: &mut App) {
+            $(app.system::<OnChanged<$r>>(count::<OnChanged<$r>>);)*
+        }
     };
+}
+
+/// Declares the 16 events `Ev0`..`Ev15`, [`send_n`] and [`listen`].
+#[cfg(any(feature = "old", feature = "new"))]
+macro_rules! sixteen {
+    ($($e:ident = $n:literal),* $(,)?) => {
+        events!($($e(u64)),*);
+
+        /// Sends `Ev<N>(e)`.
+        ///
+        /// # Panics
+        ///
+        /// If `N` is 16 or more.
+        #[inline]
+        pub fn send_n<const N: usize>(app: &mut App, e: u64) {
+            match N {
+                $($n => send(app, $e(e)),)*
+                _ => panic!("no event Ev{N}"),
+            }
+        }
+
+        /// Registers `copies` counting systems on `Ev<n>`.
+        ///
+        /// # Panics
+        ///
+        /// If `n` is 16 or more.
+        pub fn listen(app: &mut App, n: usize, copies: usize) {
+            for _ in 0..copies {
+                match n {
+                    $($n => { app.system::<$e>(count::<$e>); })*
+                    _ => panic!("no event Ev{n}"),
+                }
+            }
+        }
+    };
+}
+
+#[cfg(any(feature = "old", feature = "new"))]
+#[rustfmt::skip]
+sixteen!(
+    Ev0 = 0, Ev1 = 1, Ev2 = 2, Ev3 = 3, Ev4 = 4, Ev5 = 5, Ev6 = 6, Ev7 = 7,
+    Ev8 = 8, Ev9 = 9, Ev10 = 10, Ev11 = 11, Ev12 = 12, Ev13 = 13, Ev14 = 14, Ev15 = 15,
+);
+
+#[cfg(any(feature = "old", feature = "new"))]
+resources!(Count);
+
+#[cfg(any(feature = "old", feature = "new"))]
+events!(Chain(u32));
+
+/// A counting system: bumps [`Count`], so the dispatch can't be
+/// optimised away. A plain `fn`, as the old side's systems must be.
+#[cfg(any(feature = "old", feature = "new"))]
+fn count<E>(app: &mut App, _: &E) {
+    app.resource_mut::<Count>().0 += 1;
+}
+
+/// Queues `e` for its systems: `signal` on the old side, `send` on the
+/// kernel.
+#[cfg(all(feature = "old", not(feature = "new")))]
+#[inline]
+fn send<E: app::Signal>(app: &mut App, e: E) {
+    app.signal(e);
+}
+#[cfg(all(feature = "new", not(feature = "old")))]
+#[inline]
+fn send<E: kernel::Event>(app: &mut App, e: E) {
+    app.send(e);
+}
+
+/// Runs everything queued, then the `OnChanged` drain: `tick` on the old
+/// side (its drains are `PostTick` systems), `flush` on the kernel.
+#[cfg(all(feature = "old", not(feature = "new")))]
+pub fn settle(app: &mut App) {
+    app.tick();
+}
+#[cfg(all(feature = "new", not(feature = "old")))]
+pub fn settle(app: &mut App) {
+    app.flush();
+}
+
+/// Registers the [`Chain`] system: it counts, then sends `Chain(n - 1)`
+/// until `n` is 0, so a sent `Chain(n)` dispatches `n + 1` events one
+/// after another.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn listen_chain(app: &mut App) {
+    fn step(app: &mut App, chain: &Chain) {
+        count(app, chain);
+        if chain.0 > 0 {
+            send(app, Chain(chain.0 - 1));
+        }
+    }
+    app.system::<Chain>(step);
+}
+
+/// Sends `Chain(n)`.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn send_chain(app: &mut App, n: u32) {
+    send(app, Chain(n));
+}
+
+/// A replaceable call: the letters in `query`. New side only; the old
+/// `app` has no calls.
+#[cfg(all(feature = "new", not(feature = "old")))]
+#[kernel::call]
+pub fn score(_app: &mut App, query: &str) -> usize {
+    query.bytes().filter(u8::is_ascii_alphabetic).count()
+}
+
+/// [`score`]'s body as a plain function: the baseline a call is measured
+/// against, and the bench's replacement.
+#[cfg(all(feature = "new", not(feature = "old")))]
+pub fn score_plain(_app: &mut App, query: &str) -> usize {
+    query.bytes().filter(u8::is_ascii_alphabetic).count()
 }
 
 #[cfg(any(feature = "old", feature = "new"))]
