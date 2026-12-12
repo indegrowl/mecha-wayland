@@ -20,7 +20,7 @@ fn counts_zero_when_nothing_allocates() {
 #[test]
 fn other_threads_are_not_counted() {
     let (_, n) = count(|| {
-        let h = std::thread::spawn(|| (0..100).map(|i| vec![i; 8]).count());
+        let h = std::thread::spawn(|| (0..100).map(|i| vec![i; 8]).collect::<Vec<_>>().len());
         h.join().unwrap()
     });
     // Spawning and joining allocate a little on this thread; the 100 vecs
