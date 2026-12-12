@@ -1,13 +1,28 @@
 //! Resource queries: several resources at once, shared or exclusive, with
 //! the old `app`'s aliasing rules.
 
-use kernel::{App, Res, ResMut, Resource};
+use kernel::{App, OnChanged, Res, ResMut, Resource};
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
 struct Score(u32);
 
 #[derive(Resource, Debug, PartialEq)]
 struct Title(String);
+
+/// Which `OnChanged` systems ran, in order.
+#[derive(Resource, Default)]
+struct Changed(Vec<&'static str>);
+
+/// Log `name` into [`Changed`] on each `OnChanged<R>`.
+fn hear<R: Resource>(app: &mut App, name: &'static str) {
+    app.system::<OnChanged<R>>(move |app, _| app.resource_mut::<Changed>().0.push(name));
+}
+
+/// Flush and return which `OnChanged` systems ran.
+fn changed(app: &mut App) -> &[&'static str] {
+    app.flush();
+    &app.resource::<Changed>().0
+}
 
 /// Never inserted by any test.
 #[derive(Resource, Default, Debug)]
@@ -60,6 +75,9 @@ fn a_shared_repeat_mixes_with_a_mutable_resource() {
     struct B(u32);
 
     let mut app = App::new();
+    app.init_resource::<Changed>();
+    hear::<A>(&mut app, "a");
+    hear::<B>(&mut app, "b");
     app.insert_resource(A(7));
     app.init_resource::<B>();
     // Inserts flag; start clean so the query's own effect is visible.
@@ -70,9 +88,7 @@ fn a_shared_repeat_mixes_with_a_mutable_resource() {
         b.0 = first.0 + second.0;
     }
     assert_eq!(app.resource::<B>().0, 14);
-    let mut drained = Vec::new();
-    app.__drain_resource_changes(|slot| drained.push(slot));
-    assert_eq!(drained, [B::__slot()]);
+    assert_eq!(changed(&mut app), ["b"]);
 }
 
 #[test]
@@ -117,6 +133,13 @@ fn a_six_element_query_compiles_and_flags_only_the_written() {
     struct F(u32);
 
     let mut app = App::new();
+    app.init_resource::<Changed>();
+    hear::<A>(&mut app, "a");
+    hear::<B>(&mut app, "b");
+    hear::<C>(&mut app, "c");
+    hear::<D>(&mut app, "d");
+    hear::<E>(&mut app, "e");
+    hear::<F>(&mut app, "f");
     app.init_resource::<A>()
         .init_resource::<B>()
         .init_resource::<C>()
@@ -131,7 +154,5 @@ fn a_six_element_query_compiles_and_flags_only_the_written() {
     }
     assert_eq!((app.resource::<B>().0, app.resource::<D>().0), (1, 2));
     // Init doesn't flag, so the changed list is exactly what the query wrote.
-    let mut drained = Vec::new();
-    app.__drain_resource_changes(|slot| drained.push(slot));
-    assert_eq!(drained, [B::__slot(), D::__slot()]);
+    assert_eq!(changed(&mut app), ["b", "d"]);
 }

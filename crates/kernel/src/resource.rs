@@ -246,6 +246,15 @@ impl Resources {
         std::mem::take(&mut entry.changed)
     }
 
+    /// Whether a listed slot whose bit is still set passes `f`.
+    pub(crate) fn any_changed(&self, mut f: impl FnMut(u32) -> bool) -> bool {
+        self.changed.borrow().iter().any(|&slot| {
+            self.table
+                .get(slot)
+                .is_some_and(|entry| entry.changed && f(slot))
+        })
+    }
+
     /// Call `f` with each listed slot whose bit is still set, in flag
     /// order, clearing both bits; then empty the list, keeping its
     /// capacity.

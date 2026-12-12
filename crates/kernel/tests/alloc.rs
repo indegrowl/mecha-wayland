@@ -1,7 +1,7 @@
 //! The steady state allocates nothing: flagging a resource, draining
 //! the changed list, and sending and flushing events reuse capacity.
 
-use kernel::{App, Event, Resource};
+use kernel::{App, Event, OnChanged, Resource};
 use kernel_testkit::alloc::{CountingAlloc, count};
 
 #[global_allocator]
@@ -10,23 +10,26 @@ static A: CountingAlloc = CountingAlloc;
 #[derive(Resource, Default)]
 struct Score(u32);
 
+#[derive(Resource, Default)]
+struct Seen(u32);
+
 #[test]
-fn steady_flag_and_drain_allocate_nothing() {
+fn steady_write_and_drain_allocate_nothing() {
     let mut app = App::new();
-    app.init_resource::<Score>();
-    // Warm up: the first flag grows the changed list.
+    app.init_resource::<Score>().init_resource::<Seen>();
+    app.system::<OnChanged<Score>>(|app, _| app.resource_mut::<Seen>().0 += 1);
+    // Warm up: the first flag grows the changed list, the drain the queue.
     app.resource_mut::<Score>().0 += 1;
-    app.__drain_resource_changes(|_| {});
+    app.flush();
 
     let ((), allocs) = count(|| {
         for _ in 0..1000 {
             app.resource_mut::<Score>().0 += 1;
-            let mut seen = 0;
-            app.__drain_resource_changes(|_| seen += 1);
-            assert_eq!(seen, 1);
+            app.flush();
         }
     });
     assert_eq!(allocs, 0);
+    assert_eq!(app.resource::<Seen>().0, 1001);
 }
 
 #[derive(Event)]

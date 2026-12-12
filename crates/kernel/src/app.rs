@@ -131,13 +131,6 @@ impl App {
         self.resources.take_changed::<R>()
     }
 
-    /// Call `f` with the slot of each resource changed since the last
-    /// drain. Until kernel part 3 builds `OnChanged` on it.
-    #[doc(hidden)]
-    pub fn __drain_resource_changes(&mut self, f: impl FnMut(u32)) {
-        self.resources.drain_changed(f);
-    }
-
     /// Run `f` on every `E` flushed from now on, after the systems added
     /// for `E` before it. [`App::add_system`] without the id, for chains.
     pub fn system<E: Event>(&mut self, f: impl Fn(&mut App, &E) + 'static) -> &mut Self {
@@ -205,11 +198,7 @@ impl App {
                 self.queue.push_back(Job::Event(slot));
             }
             Route::Changed(slot) => {
-                if self
-                    .changed_systems
-                    .get(slot)
-                    .is_some_and(|entry| entry.live > 0)
-                {
+                if has_live(&self.changed_systems, slot) {
                     self.queue.push_back(Job::Changed(slot));
                 }
             }
@@ -221,10 +210,39 @@ impl App {
     /// already queued. Within an event, systems run in the order added.
     /// A system may flush: the nested flush takes the queue from where it
     /// is, and each event still dispatches once.
+    ///
+    /// Then drain the changed resources once, in flag order: each with
+    /// live `OnChanged<R>` systems queues one `OnChanged<R>`, the others
+    /// are just cleared; then dispatch until empty again. A write made
+    /// after the drain, by an `OnChanged` system too, waits for the next
+    /// flush, so one flush never loops.
     pub fn flush(&mut self) {
+        self.run_queue();
+        self.drain_changed();
+        self.run_queue();
+    }
+
+    /// Pop and run jobs until the queue is empty.
+    fn run_queue(&mut self) {
         while let Some(job) = self.queue.pop_front() {
             job.run(self);
         }
+    }
+
+    /// Queue a [`Job::Changed`] for each changed resource with live
+    /// `OnChanged` systems, in flag order; unlist every changed resource.
+    fn drain_changed(&mut self) {
+        let Self {
+            resources,
+            changed_systems,
+            queue,
+            ..
+        } = self;
+        resources.drain_changed(|slot| {
+            if has_live(changed_systems, slot) {
+                queue.push_back(Job::Changed(slot));
+            }
+        });
     }
 
     /// Have [`App::has_pending_work`] also ask `f`: for work outside the
@@ -234,9 +252,21 @@ impl App {
         self
     }
 
-    /// Whether work is left for another flush: a queued event, or
-    /// anything a [`App::pending_check`] reports.
+    /// Whether work is left for another flush: a queued event, a changed
+    /// resource with live `OnChanged` systems, or anything a
+    /// [`App::pending_check`] reports.
     pub fn has_pending_work(&self) -> bool {
-        !self.queue.is_empty() || self.pending.iter().any(|check| check(self))
+        !self.queue.is_empty()
+            || self
+                .resources
+                .any_changed(|slot| has_live(&self.changed_systems, slot))
+            || self.pending.iter().any(|check| check(self))
     }
+}
+
+/// Whether the resource in `slot` has live `OnChanged` systems.
+fn has_live(changed_systems: &SlotTable<ChangedEntry>, slot: u32) -> bool {
+    changed_systems
+        .get(slot)
+        .is_some_and(|entry| entry.live > 0)
 }
