@@ -149,6 +149,8 @@ fn sending_on_changed_by_hand_runs_its_systems() {
     let mut app = app();
     app.init_resource::<A>();
     app.system::<OnChanged<A>>(|app, _| log(app, "a"));
+    let removed = app.add_system::<OnChanged<A>>(|app, _| log(app, "removed"));
+    app.remove_system(removed);
     app.send(OnChanged::<A>::new());
     app.flush();
     assert_eq!(logged(&app), ["a"], "no write, so no drained one");
@@ -178,4 +180,41 @@ fn a_change_without_listeners_is_not_pending() {
     app.flush();
     assert!(logged(&app).is_empty());
     app.remove_system(id);
+}
+
+#[test]
+fn a_flush_inside_an_on_changed_system_does_not_loop() {
+    let mut app = app();
+    app.init_resource::<A>();
+    app.system::<OnChanged<A>>(|app, _| {
+        app.resource_mut::<A>().0 += 1;
+        log(app, "a");
+        app.flush();
+    });
+    app.resource_mut::<A>().0 += 1;
+    for runs in 1..=3 {
+        app.flush();
+        assert_eq!(logged(&app).len(), runs, "one run per outer flush");
+    }
+    assert_eq!(app.resource::<A>().0, 4);
+}
+
+#[test]
+fn a_write_before_a_nested_flush_drains_in_the_outer_flush() {
+    let mut app = app();
+    app.init_resource::<A>();
+    app.system::<OnChanged<A>>(|app, _| log(app, "a"));
+    app.system::<Ping>(|app, _| {
+        app.resource_mut::<A>().0 += 1;
+        app.flush();
+        log(app, "ping");
+    });
+    app.send(Ping);
+    app.flush();
+    assert_eq!(
+        logged(&app),
+        ["ping", "a"],
+        "drained once, after the nested flush returns"
+    );
+    assert!(!app.has_pending_work());
 }

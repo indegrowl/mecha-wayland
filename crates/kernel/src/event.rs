@@ -19,9 +19,9 @@ pub enum Route {
 
 /// A message the [`App`] routes to the systems on its type.
 ///
-/// Only `#[derive(Event)]` implements it: the derive writes a hidden
-/// method that gives the type its event slot. Event slots count apart
-/// from resource slots.
+/// Only `#[derive(Event)]` implements it, apart from the kernel's own
+/// [`OnChanged<R>`]: the derive writes a hidden method that gives the
+/// type its event slot. Event slots count apart from resource slots.
 ///
 /// ```
 /// use kernel::Event;
@@ -54,8 +54,9 @@ pub trait Event: 'static {
     #[doc(hidden)]
     fn __route() -> Route;
 
-    /// `f` as a system on `R`'s changes: only [`OnChanged<R>`] has one,
-    /// since only it is never sent, so its value is made up on the spot.
+    /// `f` as a system on `R`'s changes: only [`OnChanged<R>`] has one.
+    /// It carries nothing and is never buffered, so its value is made up
+    /// on the spot.
     #[doc(hidden)]
     #[allow(clippy::type_complexity, reason = "the system shapes, spelt out")]
     fn __erase_changed(f: Rc<dyn Fn(&mut App, &Self)>) -> Rc<dyn Fn(&mut App)> {
@@ -64,8 +65,9 @@ pub trait Event: 'static {
     }
 }
 
-/// The event that resource `R` changed: its systems run once per flush in
-/// which `R` was written. Never sent; carries nothing.
+/// The event that resource `R` changed; carries nothing. Queued once per
+/// flush in which `R` was written, by the drain; `send` one to run its
+/// systems by hand.
 pub struct OnChanged<R>(PhantomData<fn() -> R>);
 
 impl<R> OnChanged<R> {

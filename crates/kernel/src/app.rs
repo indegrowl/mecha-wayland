@@ -25,6 +25,9 @@ pub struct App {
     queue: VecDeque<Job>,
     /// What [`App::has_pending_work`] also asks.
     pending: Vec<fn(&App) -> bool>,
+    /// Whether a [`App::flush`] is running, so a nested one skips the
+    /// drain.
+    flushing: bool,
 }
 
 impl std::fmt::Debug for App {
@@ -48,6 +51,7 @@ impl App {
             changed_systems: SlotTable::new(),
             queue: VecDeque::new(),
             pending: Vec::new(),
+            flushing: false,
         }
     }
 
@@ -126,6 +130,10 @@ impl App {
     }
 
     /// Clear `R`'s changed bit and return what it was.
+    ///
+    /// Taking it before a flush stops that flush's `OnChanged<R>`; every
+    /// flush clears all changed bits, so this only sees writes since the
+    /// last flush.
     ///
     /// # Panics
     ///
@@ -212,18 +220,26 @@ impl App {
     /// Dispatch queued events in send order, across all types, until the
     /// queue is empty: events sent along the way run too, after those
     /// already queued. Within an event, systems run in the order added.
-    /// A system may flush: the nested flush takes the queue from where it
-    /// is, and each event still dispatches once.
     ///
     /// Then drain the changed resources once, in flag order: each with
     /// live `OnChanged<R>` systems queues one `OnChanged<R>`, the others
     /// are just cleared; then dispatch until empty again. A write made
     /// after the drain, by an `OnChanged` system too, waits for the next
     /// flush, so one flush never loops.
+    ///
+    /// A system may flush: a nested flush runs the queue only, from where
+    /// it is, and each event still dispatches once; the outermost flush
+    /// drains, so writes made before a nested flush still reach it.
     pub fn flush(&mut self) {
+        if self.flushing {
+            self.run_queue();
+            return;
+        }
+        self.flushing = true;
         self.run_queue();
         self.drain_changed();
         self.run_queue();
+        self.flushing = false;
     }
 
     /// Pop and run jobs until the queue is empty.

@@ -37,7 +37,8 @@ struct Step(u32);
 #[derive(Event)]
 struct Other;
 
-/// Registered only in a second `App`, by one test.
+/// Registered only in a second `App`, so the test's own app has no
+/// entry for it.
 #[derive(Event)]
 struct Late;
 
@@ -259,20 +260,6 @@ fn plain_functions_are_systems() {
 }
 
 // ── OnChanged sent by hand ──────────────────────────────────────────────
-
-#[test]
-fn a_hand_sent_on_changed_runs_its_systems() {
-    let mut app = app();
-    app.add_system::<OnChanged<Brightness>>(|app, _| log(app, "changed"));
-    let removed = app.add_system::<OnChanged<Brightness>>(|app, _| log(app, "removed"));
-    app.add_system::<OnChanged<Brightness>>(|app, _| log(app, "last"));
-    app.remove_system(removed);
-    app.remove_system(removed);
-    app.send(OnChanged::<Brightness>::new());
-    assert!(app.has_pending_work());
-    app.flush();
-    assert_eq!(logged(&app), ["changed", "last"]);
-}
 
 #[test]
 fn an_on_changed_with_no_live_systems_is_dropped() {
