@@ -312,19 +312,20 @@ pub fn write_all_and_settle(app: &mut App) {
     settle(app);
 }
 
-/// A replaceable call: the letters in `query`. New side only; the old
+/// A replaceable call: the letters in `query`, as `u64` since a call's
+/// result is shared with plugins (`usize` is not). New side only; the old
 /// `app` has no calls.
 #[cfg(all(feature = "new", not(feature = "old")))]
 #[kernel::call]
-pub fn score(_app: &mut App, query: &str) -> usize {
-    query.bytes().filter(u8::is_ascii_alphabetic).count()
+pub fn score(_app: &mut App, query: &str) -> u64 {
+    query.bytes().filter(u8::is_ascii_alphabetic).count() as u64
 }
 
 /// [`score`]'s body as a plain function: the baseline a call is measured
 /// against, and the bench's replacement.
 #[cfg(all(feature = "new", not(feature = "old")))]
-pub fn score_plain(_app: &mut App, query: &str) -> usize {
-    query.bytes().filter(u8::is_ascii_alphabetic).count()
+pub fn score_plain(_app: &mut App, query: &str) -> u64 {
+    query.bytes().filter(u8::is_ascii_alphabetic).count() as u64
 }
 
 #[cfg(any(feature = "old", feature = "new"))]

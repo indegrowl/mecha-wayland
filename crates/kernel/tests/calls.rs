@@ -186,8 +186,10 @@ fn a_provider_may_replace_its_own_call() {
 /// A private call over a private type, in a private module: owned and
 /// borrowed parameters, a `mut` one, and a caller outside the module.
 mod vault {
-    use kernel::{App, call};
+    use kernel::{App, Data, call};
 
+    #[derive(Data)]
+    #[repr(C)]
     pub(crate) struct Secret(pub(crate) u32);
 
     #[call]

@@ -21,6 +21,8 @@ mod lifecycle;
 mod module;
 mod query;
 mod queue;
+#[doc(hidden)]
+pub mod registry;
 mod resource;
 mod slot;
 mod system;
@@ -36,13 +38,10 @@ pub use kernel_derive::Resource;
 pub use lifecycle::{Exit, Shutdown, Tick, default_runner};
 pub use module::Module;
 pub use query::{Query, Res, ResMut};
+#[cfg(not(target_family = "wasm"))]
+#[doc(hidden)]
+pub use registry::registry;
 pub use resource::{Resource, ResourceMut};
 #[doc(hidden)]
 pub use slot::__private;
 pub use system::SystemId;
-
-/// The registry's types, for the derives.
-#[doc(hidden)]
-pub mod registry {
-    pub use kernel_registry::*;
-}

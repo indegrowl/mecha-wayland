@@ -21,6 +21,16 @@ pub mod __private {
     // What `#[call]` writes calls these.
     pub use crate::call::{call_handle, set_call};
     pub use crate::event::{EventSchema, Route};
+    // What the derives and `#[call]` write their entries with.
+    pub use kernel_registry::export;
+
+    /// The event slot of `E`, for its registry entry.
+    pub fn event_slot<E: crate::Event>() -> u32 {
+        match E::__route() {
+            Route::Event(slot) => slot,
+            Route::Changed(_) => unreachable!("OnChanged has no event slot"),
+        }
+    }
 
     /// One kind of type's slots: a counter for the plain types and a map
     /// for the generic ones.

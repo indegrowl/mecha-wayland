@@ -65,6 +65,17 @@ use crate::{App, Resource};
 /// }
 /// ```
 ///
+/// A parameter or result that can't be shared with plugins ("`bool` can't
+/// be shared with plugins"): every call is registered with its schema, so
+/// a plugin can provide it.
+///
+/// ```compile_fail
+/// use kernel::{App, call};
+///
+/// #[call]
+/// fn dim(_app: &mut App, on: bool) {}
+/// ```
+///
 /// A generic function (a replacement has one signature):
 ///
 /// ```compile_fail

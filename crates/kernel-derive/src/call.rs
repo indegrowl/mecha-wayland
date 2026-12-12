@@ -105,7 +105,11 @@ pub(crate) fn expand(
          replaces, take `app.current::<{shown}::Call>()` before and call it from `f`."
     );
 
+    let entry = entry(kernel, &sig, &params, &handle);
+
     Ok(quote! {
+        #entry
+
         #[doc(hidden)]
         #[allow(non_camel_case_types, dead_code)]
         #[derive(::std::clone::Clone, #kernel::Resource)]
@@ -171,6 +175,52 @@ pub(crate) fn expand(
             }
         }
     })
+}
+
+/// The call's registry entry: its name, its parameters after the app and
+/// its result, by schema, in the handle's slot. Every parameter's and the
+/// result's `Data` bound is checked in the entry's expression, spanned on
+/// the type, so it fails there on every target: on wasm32 `export!` still
+/// writes the expression, as a `const`.
+fn entry(
+    kernel: &TokenStream2,
+    sig: &Signature,
+    params: &[Param<'_>],
+    handle: &Ident,
+) -> TokenStream2 {
+    let name = &sig.ident;
+    let schema = match &sig.output {
+        ReturnType::Default => quote!(<() as #kernel::Data>::SCHEMA),
+        ReturnType::Type(_, ty) => quote_spanned!(ty.span()=> <#ty as #kernel::Data>::SCHEMA),
+    };
+    let entries = params[1..].iter().map(|param| {
+        let param_name = param.name.unraw().to_string();
+        let (ty, by_ref) = match &*param.whole.ty {
+            Type::Reference(reference) => (&*reference.elem, true),
+            ty => (ty, false),
+        };
+        let ty_schema = quote_spanned!(ty.span()=> <#ty as #kernel::Data>::SCHEMA);
+        quote! {
+            #kernel::registry::Param { name: #param_name, ty: #ty_schema, by_ref: #by_ref }
+        }
+    });
+    quote! {
+        const _: () = {
+            #kernel::__private::export!(CALL = #kernel::registry::Export {
+                kind: #kernel::registry::Kind::Call,
+                name: ::core::concat!(
+                    ::core::env!("CARGO_PKG_NAME"),
+                    "::",
+                    ::core::stringify!(#name)
+                ),
+                provider: ::core::env!("CARGO_PKG_NAME"),
+                version: ::core::env!("CARGO_PKG_VERSION"),
+                schema: #schema,
+                params: &[#(#entries),*],
+                slot: <#handle as #kernel::Resource>::__slot,
+            });
+        };
+    }
 }
 
 /// One parameter of a call.

@@ -9,7 +9,7 @@ use proc_macro::TokenStream;
 use proc_macro_crate::crate_name;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use syn::{DeriveInput, Visibility, parse_macro_input};
+use syn::{DeriveInput, Ident, Visibility, parse_macro_input};
 
 /// Makes a type a kernel resource: writes the hidden `__slot` method that
 /// numbers the type. The only way to implement `Resource`.
@@ -31,6 +31,7 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
             generic_fn: "generic_slot",
             generic_error: "a generic resource can't be exported (one name for many types): mark it #[native]",
             shared: |kernel, input| data::schema_impl(kernel, input, true),
+            entries: resource_entries,
         },
         |_, slot| {
             quote! {
@@ -61,6 +62,7 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
             generic_fn: "generic_event_slot",
             generic_error: "a generic event can't be exported (one name for many types): mark it #[native]",
             shared: data::event_schema_impl,
+            entries: event_entries,
         },
         |kernel, slot| {
             quote! {
@@ -138,6 +140,86 @@ struct Kind {
     /// The schema impl of a shared (`pub`, not `#[native]`) type: `Data`
     /// for a resource, the hidden `EventSchema` for an event.
     shared: fn(&TokenStream2, &DeriveInput) -> syn::Result<TokenStream2>,
+    /// The registry entries of a shared type.
+    entries: fn(&TokenStream2, &Ident) -> TokenStream2,
+}
+
+/// One registry entry, `kind` named `name`, provided by the deriving crate.
+fn entry(
+    kernel: &TokenStream2,
+    kind: &str,
+    name: TokenStream2,
+    schema: TokenStream2,
+    slot: TokenStream2,
+) -> TokenStream2 {
+    let id = format_ident!("{}", kind.to_uppercase());
+    let kind = format_ident!("{}", kind);
+    quote! {
+        #kernel::__private::export!(#id = #kernel::registry::Export {
+            kind: #kernel::registry::Kind::#kind,
+            name: #name,
+            provider: ::core::env!("CARGO_PKG_NAME"),
+            version: ::core::env!("CARGO_PKG_VERSION"),
+            schema: #schema,
+            params: &[],
+            slot: #slot,
+        });
+    }
+}
+
+/// A shared resource's entries: itself, and its `OnChanged`, in one slot.
+fn resource_entries(kernel: &TokenStream2, name: &Ident) -> TokenStream2 {
+    let slot = quote!(<#name as #kernel::Resource>::__slot);
+    let resource = entry(
+        kernel,
+        "Resource",
+        quote!(::core::concat!(
+            ::core::env!("CARGO_PKG_NAME"),
+            "::",
+            ::core::stringify!(#name)
+        )),
+        quote!(<#name as #kernel::Data>::SCHEMA),
+        slot.clone(),
+    );
+    let changed = entry(
+        kernel,
+        "Changed",
+        quote!(::core::concat!(
+            "kernel::OnChanged<",
+            ::core::env!("CARGO_PKG_NAME"),
+            "::",
+            ::core::stringify!(#name),
+            ">"
+        )),
+        quote!(<() as #kernel::Data>::SCHEMA),
+        slot,
+    );
+    quote! {
+        const _: () = {
+            #resource
+            #changed
+        };
+    }
+}
+
+/// A shared event's entry.
+fn event_entries(kernel: &TokenStream2, name: &Ident) -> TokenStream2 {
+    let event = entry(
+        kernel,
+        "Event",
+        quote!(::core::concat!(
+            ::core::env!("CARGO_PKG_NAME"),
+            "::",
+            ::core::stringify!(#name)
+        )),
+        quote!(<#name as #kernel::__private::EventSchema>::SCHEMA),
+        quote!(#kernel::__private::event_slot::<#name>),
+    );
+    quote! {
+        const _: () = {
+            #event
+        };
+    }
 }
 
 /// The impl of `kind`'s trait for `input`: `method` builds its items from
@@ -183,7 +265,13 @@ fn derive(
 
     // Generic and not native was refused above.
     let shared = if matches!(input.vis, Visibility::Public(_)) && !native {
-        (kind.shared)(&kernel, input).unwrap_or_else(syn::Error::into_compile_error)
+        match (kind.shared)(&kernel, input) {
+            Ok(schema) => {
+                let entries = (kind.entries)(&kernel, &input.ident);
+                quote!(#schema #entries)
+            }
+            Err(error) => error.into_compile_error(),
+        }
     } else {
         TokenStream2::new()
     };
