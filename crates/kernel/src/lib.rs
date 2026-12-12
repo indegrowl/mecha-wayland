@@ -7,23 +7,13 @@
 // kernel too.
 extern crate self as kernel;
 
+mod app;
 mod resource;
 mod slot;
+mod table;
 
+pub use app::App;
 pub use kernel_derive::Resource;
-pub use resource::Resource;
+pub use resource::{Resource, ResourceMut};
 #[doc(hidden)]
 pub use slot::__private;
-
-/// The program's state.
-///
-/// A stub for now: kernel part 2 (`App` and resources) fills it in.
-#[derive(Debug, Default)]
-pub struct App {}
-
-impl App {
-    /// An empty app.
-    pub fn new() -> Self {
-        Self {}
-    }
-}
