@@ -63,8 +63,9 @@ impl<T> SlotTable<T> {
                 .expect("slots are distinct and in range");
             return found.map(Option::as_mut);
         }
-        // A slot past the end: rare (the caller is about to report a missing
-        // type), so walk the table instead.
+        // A slot past the end: a missing type, or a query's sentinel for a
+        // shared repeat, so every query with one comes here. Walk the whole
+        // table instead.
         let mut found = [const { None }; N];
         for (index, entry) in self.entries.iter_mut().enumerate() {
             if let Some(k) = slots.iter().position(|&slot| slot as usize == index) {

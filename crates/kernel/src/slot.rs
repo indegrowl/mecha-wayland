@@ -5,6 +5,11 @@
 //! counter, so every `App` in the process agrees on the numbers and an app
 //! without some type has a hole there.
 
+/// The first of the top slots, `FIRST_RESERVED_SLOT..=u32::MAX`, that no
+/// type ever gets: a query stands one in for each repeated element, and a
+/// query has at most six elements.
+pub(crate) const FIRST_RESERVED_SLOT: u32 = u32::MAX - 5;
+
 #[doc(hidden)]
 pub mod __private {
     use std::any::TypeId;
@@ -18,7 +23,10 @@ pub mod __private {
 
     fn next_resource_slot() -> u32 {
         let slot = RESOURCE_SLOTS.fetch_add(1, Ordering::Relaxed);
-        assert!(slot != u32::MAX, "out of resource slots");
+        assert!(
+            slot < super::FIRST_RESERVED_SLOT,
+            "out of resource slots: the top ones are reserved for query sentinels"
+        );
         slot
     }
 

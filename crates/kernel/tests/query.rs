@@ -53,6 +53,29 @@ fn a_resource_may_repeat_when_every_occurrence_is_shared() {
 }
 
 #[test]
+fn a_shared_repeat_mixes_with_a_mutable_resource() {
+    #[derive(Resource, Default)]
+    struct A(u32);
+    #[derive(Resource, Default)]
+    struct B(u32);
+
+    let mut app = App::new();
+    app.insert_resource(A(7));
+    app.init_resource::<B>();
+    // Inserts flag; start clean so the query's own effect is visible.
+    app.take_resource_changed::<A>();
+    {
+        let (first, mut b, second) = app.query::<(Res<A>, ResMut<B>, Res<A>)>();
+        assert_eq!((first.0, second.0), (7, 7));
+        b.0 = first.0 + second.0;
+    }
+    assert_eq!(app.resource::<B>().0, 14);
+    let mut drained = Vec::new();
+    app.__drain_resource_changes(|slot| drained.push(slot));
+    assert_eq!(drained, [B::__slot()]);
+}
+
+#[test]
 #[should_panic(expected = "a query names resource query::Score twice, at least once mutably")]
 fn a_resource_shared_and_mutable_panics() {
     let mut app = App::new();

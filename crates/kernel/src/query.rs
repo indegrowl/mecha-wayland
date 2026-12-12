@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::marker::PhantomData;
 
 use crate::resource::{Entry, ResourceMut, not_inserted_named};
+use crate::slot::FIRST_RESERVED_SLOT;
 use crate::{App, Resource};
 
 mod sealed {
@@ -132,8 +133,8 @@ type Want = (u32, bool, &'static str);
 /// times, and every occurrence gets the same `&Entry`.
 ///
 /// The table hands out distinct slots only, so a repeat's place in the
-/// slot list is taken by a slot no type has (from `u32::MAX` down): the
-/// table reads it as absent, and the repeat is never looked at.
+/// slot list is taken by a slot no type has (from `FIRST_RESERVED_SLOT`
+/// up): the table reads it as absent, and the repeat is never looked at.
 ///
 /// # Panics
 ///
@@ -158,7 +159,7 @@ fn fetch_entries<const N: usize>(app: &mut App, want: [Want; N]) -> [Fetched<'_>
         if first[i] == i {
             want[i].0
         } else {
-            u32::MAX - i as u32
+            FIRST_RESERVED_SLOT + i as u32
         }
     });
 
