@@ -18,6 +18,8 @@ pub mod __private {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{LazyLock, OnceLock, RwLock};
 
+    // What `#[call]` writes calls these.
+    pub use crate::call::{call_handle, set_call};
     pub use crate::event::Route;
 
     /// One kind of type's slots: a counter for the plain types and a map

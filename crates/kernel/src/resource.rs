@@ -204,13 +204,21 @@ impl Resources {
     /// Panics if `R` is not inserted.
     #[track_caller]
     pub(crate) fn get<R: Resource>(&self) -> &R {
-        let Some(entry) = self.table.get(R::__slot()) else {
+        let Some(value) = self.try_get() else {
             not_inserted::<R>()
         };
-        entry
-            .value
-            .downcast_ref()
-            .expect("an entry holds its slot's type")
+        value
+    }
+
+    /// The `R` resource, or `None` if it is not inserted: one lookup.
+    pub(crate) fn try_get<R: Resource>(&self) -> Option<&R> {
+        let entry = self.table.get(R::__slot())?;
+        Some(
+            entry
+                .value
+                .downcast_ref()
+                .expect("an entry holds its slot's type"),
+        )
     }
 
     /// Panics if `R` is not inserted.

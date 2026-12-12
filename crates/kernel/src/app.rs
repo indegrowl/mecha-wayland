@@ -117,6 +117,10 @@ impl App {
         Q::fetch(self)
     }
 
+    pub(crate) fn resources(&self) -> &Resources {
+        &self.resources
+    }
+
     pub(crate) fn resources_mut(&mut self) -> &mut Resources {
         &mut self.resources
     }

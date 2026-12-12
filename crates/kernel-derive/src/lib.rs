@@ -1,6 +1,7 @@
-//! `#[derive(Resource)]` and `#[derive(Event)]` for the mecha-wayland
-//! kernel.
+//! `#[derive(Resource)]`, `#[derive(Event)]` and `#[call]` for the
+//! mecha-wayland kernel.
 
+mod call;
 mod path;
 
 use proc_macro::TokenStream;
@@ -60,6 +61,34 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
     )
 }
 
+/// In full, `#[call]` goes on a free function whose first parameter is
+/// `&mut App`, whose other parameters are plain names with owned or `&T`
+/// types, and whose result is owned. It refuses, each with its own error:
+/// a method; a generic (or `impl Trait`), `async`, `const`, `unsafe` or
+/// `extern` function; a parameter that is a pattern; `&mut` at any depth
+/// of a later parameter; and a reference or a lifetime at any depth of
+/// the result.
+// Follows the `kernel::call` re-export's docs on that page, which say
+// what a call is and show one.
+#[proc_macro_attribute]
+pub fn call(args: TokenStream, item: TokenStream) -> TokenStream {
+    let kernel = match path::resolve(
+        "#[call]",
+        crate_name("kernel").ok(),
+        crate_name("mecha-wayland").ok(),
+    ) {
+        Ok(path) => path,
+        Err(message) => {
+            return syn::Error::new(proc_macro2::Span::call_site(), message)
+                .to_compile_error()
+                .into();
+        }
+    };
+    call::expand(&kernel, args.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 /// What a slot-numbered trait's derive differs in.
 struct Kind {
     /// The trait, under `kernel`.
@@ -80,7 +109,7 @@ fn derive(
     method: impl FnOnce(&TokenStream2, TokenStream2) -> TokenStream2,
 ) -> TokenStream {
     let kernel = match path::resolve(
-        kind.name,
+        &format!("#[derive({})]", kind.name),
         crate_name("kernel").ok(),
         crate_name("mecha-wayland").ok(),
     ) {
