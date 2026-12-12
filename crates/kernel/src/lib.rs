@@ -30,6 +30,7 @@ pub use app::App;
 pub use call::{Call, call};
 pub use data::{Data, Text, TextTooLong};
 pub use event::{Event, OnChanged};
+pub use kernel_derive::Data;
 pub use kernel_derive::Event;
 pub use kernel_derive::Resource;
 pub use lifecycle::{Exit, Shutdown, Tick, default_runner};

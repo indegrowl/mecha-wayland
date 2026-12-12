@@ -109,6 +109,7 @@ pub(crate) fn expand(
         #[doc(hidden)]
         #[allow(non_camel_case_types, dead_code)]
         #[derive(::std::clone::Clone, #kernel::Resource)]
+        #[native]
         #vis struct #handle(::std::rc::Rc<dyn #fn_type>);
 
         impl #handle {

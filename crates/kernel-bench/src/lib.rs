@@ -34,6 +34,7 @@ macro_rules! resources {
     ($($r:ident),* $(,)?) => {$(
         /// A bench resource.
         #[derive(kernel::Resource)]
+        #[repr(C)]
         pub struct $r(pub u64);
     )*};
 }

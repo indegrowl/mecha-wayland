@@ -1,0 +1,181 @@
+//! The `Data` impl: written by `#[derive(Data)]`, and by `#[derive(Resource)]`
+//! and `#[derive(Event)]` for `pub` types that are not `#[native]`.
+
+use proc_macro2::{Span, TokenStream as TokenStream2};
+use quote::{quote, quote_spanned};
+use syn::spanned::Spanned;
+use syn::visit::{self, Visit};
+use syn::{Data, DeriveInput, Fields, TypeTuple};
+
+/// `impl Data for T` and its checks.
+///
+/// The schema is named `<package>::T`: `env!("CARGO_PKG_NAME")` expands in
+/// the deriving crate. Each field's schema is `<F as Data>::SCHEMA`, spanned
+/// on the field's type, so a field that isn't `Data` fails there once, with
+/// the trait's message.
+///
+/// With `need_repr_c` (resources and `Data` structs; never events, which are
+/// copied), a struct whose fields are all plain must be `#[repr(C)]` and
+/// have no padding: two `const` asserts, which only fire when the schema is
+/// plain.
+///
+/// Refused before any type check: generics, unions, enums with data, and a
+/// tuple anywhere in a field's type (`()` is `Data` for call results only).
+pub(crate) fn schema_impl(
+    kernel: &TokenStream2,
+    input: &DeriveInput,
+    need_repr_c: bool,
+) -> syn::Result<TokenStream2> {
+    let name = &input.ident;
+    if !input.generics.params.is_empty() {
+        return Err(syn::Error::new_spanned(
+            &input.generics,
+            "a generic type can't be shared with plugins",
+        ));
+    }
+    let schema_name = quote! {
+        ::core::concat!(::core::env!("CARGO_PKG_NAME"), "::", ::core::stringify!(#name))
+    };
+
+    let fields = match &input.data {
+        Data::Union(u) => {
+            return Err(syn::Error::new_spanned(
+                u.union_token,
+                "a union can't be shared with plugins: use a #[derive(Data)] struct",
+            ));
+        }
+        Data::Enum(e) => {
+            let mut errors = Errors::default();
+            for v in &e.variants {
+                if !matches!(v.fields, Fields::Unit) {
+                    errors.push(syn::Error::new_spanned(
+                        &v.fields,
+                        "an enum shared with plugins can't carry data",
+                    ));
+                }
+            }
+            errors.finish()?;
+            let variants = e.variants.iter().map(|v| v.ident.to_string());
+            return Ok(quote! {
+                impl #kernel::Data for #name {
+                    const SCHEMA: &'static #kernel::registry::Schema =
+                        &#kernel::registry::Schema::new(
+                            #schema_name,
+                            #kernel::registry::Shape::Enum(&[#(#variants),*]),
+                        );
+                }
+            });
+        }
+        Data::Struct(s) => &s.fields,
+    };
+
+    let mut errors = Errors::default();
+    for field in fields {
+        let mut tuples = Tuples::default();
+        tuples.visit_type(&field.ty);
+        if let Some(span) = tuples.first {
+            errors.push(syn::Error::new(
+                span,
+                "tuples can't be shared with plugins: use a #[derive(Data)] struct",
+            ));
+        }
+    }
+    errors.finish()?;
+
+    let entries = fields.iter().enumerate().map(|(i, field)| {
+        let ty = &field.ty;
+        let field_name = match &field.ident {
+            Some(ident) => ident.to_string(),
+            None => i.to_string(),
+        };
+        let schema = quote_spanned!(ty.span()=> <#ty as #kernel::Data>::SCHEMA);
+        quote! {
+            #kernel::registry::Field { name: #field_name, ty: #schema }
+        }
+    });
+    let data_impl = quote! {
+        impl #kernel::Data for #name {
+            const SCHEMA: &'static #kernel::registry::Schema =
+                &#kernel::registry::Schema::new(
+                    #schema_name,
+                    #kernel::registry::Shape::Struct(&[#(#entries),*]),
+                );
+        }
+    };
+    if !need_repr_c {
+        return Ok(data_impl);
+    }
+
+    let has_repr_c = input.attrs.iter().any(is_repr_c);
+    let repr_message = format!("add #[repr(C)] to {name}: plugins share it in place");
+    let padding_message =
+        format!("{name} has padding: reorder the fields or add explicit padding fields");
+    let sizes = fields.iter().map(|f| {
+        let ty = &f.ty;
+        quote!(::core::mem::size_of::<#ty>())
+    });
+    let span = name.span();
+    Ok(quote_spanned! {span=>
+        #data_impl
+        const _: () = ::core::assert!(
+            !<#name as #kernel::Data>::SCHEMA.plain || #has_repr_c,
+            #repr_message
+        );
+        const _: () = ::core::assert!(
+            !<#name as #kernel::Data>::SCHEMA.plain
+                || ::core::mem::size_of::<#name>() == 0 #(+ #sizes)*,
+            #padding_message
+        );
+    })
+}
+
+/// Whether `attr` is a `#[repr(...)]` that lists `C`.
+fn is_repr_c(attr: &syn::Attribute) -> bool {
+    if !attr.path().is_ident("repr") {
+        return false;
+    }
+    let mut c = false;
+    // Other reprs (`packed`, `align(n)`) may carry arguments: skip them.
+    let _ = attr.parse_nested_meta(|meta| {
+        if meta.path.is_ident("C") {
+            c = true;
+        } else if meta.input.peek(syn::token::Paren) {
+            let _content;
+            syn::parenthesized!(_content in meta.input);
+        }
+        Ok(())
+    });
+    c
+}
+
+/// The first tuple type (including `()`) at any depth of a type.
+#[derive(Default)]
+struct Tuples {
+    first: Option<Span>,
+}
+
+impl<'ast> Visit<'ast> for Tuples {
+    fn visit_type_tuple(&mut self, tuple: &'ast TypeTuple) {
+        if self.first.is_none() {
+            self.first = Some(tuple.span());
+        }
+        visit::visit_type_tuple(self, tuple);
+    }
+}
+
+/// Syntax errors gathered so each is reported, then combined.
+#[derive(Default)]
+struct Errors(Option<syn::Error>);
+
+impl Errors {
+    fn push(&mut self, error: syn::Error) {
+        match &mut self.0 {
+            Some(all) => all.combine(error),
+            None => self.0 = Some(error),
+        }
+    }
+
+    fn finish(self) -> syn::Result<()> {
+        self.0.map_or(Ok(()), Err)
+    }
+}

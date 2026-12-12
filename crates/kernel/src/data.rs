@@ -17,6 +17,94 @@ use kernel_registry::{Schema, Shape};
 /// fn need<T: kernel::Data>() {}
 /// need::<bool>();
 /// ```
+///
+/// # `#[derive(Data)]`
+///
+/// On a struct (named, tuple or unit fields) or a field-less enum,
+/// `#[derive(Data)]` writes the impl: the schema is named after the crate
+/// and the type (`my_crate::Point`), and each field must be `Data` itself.
+/// `#[derive(Resource)]` and `#[derive(Event)]` write the same impl for a
+/// `pub` type that is not `#[native]`, so those don't derive `Data` too.
+///
+/// ```
+/// #[derive(kernel::Data)]
+/// #[repr(C)]
+/// pub struct Point {
+///     x: i32,
+///     y: i32,
+/// }
+///
+/// #[derive(kernel::Resource)]
+/// #[repr(C)]
+/// pub struct Cursor {
+///     at: Point,
+/// }
+/// ```
+///
+/// A field that can't be shared fails on its type, with the message above
+/// ("`bool` can't be shared with plugins"):
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// #[repr(C)]
+/// pub struct Lit(bool);
+/// ```
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// #[repr(C)]
+/// pub struct Count(usize);
+/// ```
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// pub struct Boxed(Box<u32>);
+/// ```
+///
+/// Tuples are refused as fields ("tuples can't be shared with plugins: use a
+/// #[derive(Data)] struct"):
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// pub struct Pair((u32, u32));
+/// ```
+///
+/// A resource or `Data` struct whose fields are all plain is shared in place,
+/// so it needs `#[repr(C)]` ("add #[repr(C)] to Level: plugins share it in
+/// place")...
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// pub struct Level(u32);
+/// ```
+///
+/// ...and no padding ("Gap has padding: reorder the fields or add explicit
+/// padding fields"). Events are copied, so they need neither.
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// #[repr(C)]
+/// pub struct Gap {
+///     a: u8,
+///     b: u32,
+/// }
+/// ```
+///
+/// An enum carrying data ("an enum shared with plugins can't carry data")
+/// and a generic type ("a generic type can't be shared with plugins") are
+/// refused:
+///
+/// ```compile_fail
+/// #[derive(kernel::Data)]
+/// enum E {
+///     A(u32),
+/// }
+/// ```
+///
+/// ```compile_fail
+/// #[derive(kernel::Data)]
+/// struct G<T>(T);
+/// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't be shared with plugins",
     label = "not shareable with plugins",

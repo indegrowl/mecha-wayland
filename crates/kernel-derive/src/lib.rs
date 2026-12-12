@@ -1,20 +1,25 @@
-//! `#[derive(Resource)]`, `#[derive(Event)]` and `#[call]` for the
-//! mecha-wayland kernel.
+//! `#[derive(Resource)]`, `#[derive(Event)]`, `#[derive(Data)]` and
+//! `#[call]` for the mecha-wayland kernel.
 
 mod call;
+mod data;
 mod path;
 
 use proc_macro::TokenStream;
 use proc_macro_crate::crate_name;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use syn::{DeriveInput, parse_macro_input};
+use syn::{DeriveInput, Visibility, parse_macro_input};
 
 /// Makes a type a kernel resource: writes the hidden `__slot` method that
 /// numbers the type. The only way to implement `Resource`.
 ///
 /// A generic type must be marked `#[native]`: one name for many types
 /// can't be exported. `#[native]` on a plain type is accepted.
+///
+/// A `pub` type that is not `#[native]` is shared with plugins: it also
+/// gets the `Data` impl `#[derive(Data)]` writes, with its checks
+/// (`#[repr(C)]` and no padding when every field is plain).
 #[proc_macro_derive(Resource, attributes(native))]
 pub fn derive_resource(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -25,6 +30,7 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
             cell: "SlotCell",
             generic_fn: "generic_slot",
             generic_error: "a generic resource can't be exported (one name for many types): mark it #[native]",
+            need_repr_c: true,
         },
         |_, slot| {
             quote! {
@@ -39,7 +45,9 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 /// Makes a type a kernel event: writes the hidden `__route` method that
 /// numbers the type among events. The only way to implement `Event`.
 ///
-/// A generic type must be marked `#[native]`, as for `Resource`.
+/// A generic type must be marked `#[native]`, as for `Resource`. A `pub`
+/// type that is not `#[native]` also gets the `Data` impl, as for
+/// `Resource`, without the `#[repr(C)]` check: events are copied.
 #[proc_macro_derive(Event, attributes(native))]
 pub fn derive_event(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -50,6 +58,7 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
             cell: "EventSlotCell",
             generic_fn: "generic_event_slot",
             generic_error: "a generic event can't be exported (one name for many types): mark it #[native]",
+            need_repr_c: false,
         },
         |kernel, slot| {
             quote! {
@@ -59,6 +68,31 @@ pub fn derive_event(input: TokenStream) -> TokenStream {
             }
         },
     )
+}
+
+/// Makes a type shareable with plugins: writes `impl Data` with the type's
+/// schema. On structs (named, tuple or unit fields) and field-less enums;
+/// never generic. A struct whose fields are all plain must be `#[repr(C)]`
+/// with no padding, whatever its visibility.
+// Follows the `kernel::Data` trait's docs on that page.
+#[proc_macro_derive(Data)]
+pub fn derive_data(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let kernel = match path::resolve(
+        "#[derive(Data)]",
+        crate_name("kernel").ok(),
+        crate_name("mecha-wayland").ok(),
+    ) {
+        Ok(path) => path,
+        Err(message) => {
+            return syn::Error::new_spanned(&input.ident, message)
+                .to_compile_error()
+                .into();
+        }
+    };
+    data::schema_impl(&kernel, &input, true)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// In full, `#[call]` goes on a free function whose first parameter is
@@ -99,10 +133,14 @@ struct Kind {
     generic_fn: &'static str,
     /// The error on a generic type without `#[native]`.
     generic_error: &'static str,
+    /// Whether a shared type must be `#[repr(C)]` (resources are mapped,
+    /// events copied).
+    need_repr_c: bool,
 }
 
 /// The impl of `kind`'s trait for `input`: `method` builds its items from
-/// the kernel path and an expression for the type's slot.
+/// the kernel path and an expression for the type's slot. A `pub` type that
+/// is not `#[native]` gets its `Data` impl too.
 fn derive(
     input: &DeriveInput,
     kind: &Kind,
@@ -141,12 +179,21 @@ fn derive(
             .into();
     };
 
+    // Generic and not native was refused above.
+    let shared = if matches!(input.vis, Visibility::Public(_)) && !native {
+        data::schema_impl(&kernel, input, kind.need_repr_c)
+            .unwrap_or_else(syn::Error::into_compile_error)
+    } else {
+        TokenStream2::new()
+    };
+
     let trait_name = format_ident!("{}", kind.name);
     let items = method(&kernel, slot);
     quote! {
         impl #impl_generics #kernel::#trait_name for #name #ty_generics #where_clause {
             #items
         }
+        #shared
     }
     .into()
 }
