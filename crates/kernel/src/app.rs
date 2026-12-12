@@ -2,15 +2,17 @@
 
 use std::any::TypeId;
 use std::collections::VecDeque;
+use std::process::ExitCode;
 use std::rc::Rc;
 
 use crate::event::Route;
+use crate::lifecycle::{Exit, Tick, default_runner};
 use crate::query::Query;
 use crate::queue::{EventEntry, Job};
 use crate::resource::{ResourceMut, Resources};
 use crate::system::{ChangedEntry, SystemId};
 use crate::table::SlotTable;
-use crate::{Event, Module, Resource};
+use crate::{Event, Module, Resource, Shutdown};
 
 /// The program's state.
 ///
@@ -31,6 +33,10 @@ pub struct App {
     flushing: bool,
     /// The module types installed so far.
     installed: Vec<TypeId>,
+    /// The code [`App::exit`] was first called with.
+    exit: Option<u8>,
+    /// What [`App::run`] hands the app to; the default runner if `None`.
+    runner: Option<fn(&mut App) -> ExitCode>,
 }
 
 impl std::fmt::Debug for App {
@@ -56,6 +62,8 @@ impl App {
             pending: Vec::new(),
             flushing: false,
             installed: Vec::new(),
+            exit: None,
+            runner: None,
         }
     }
 
@@ -304,6 +312,59 @@ impl App {
         self.installed.push(id);
         module.install(self);
         self
+    }
+
+    /// One step of the loop: send [`Tick`], then [`App::flush`], which
+    /// runs everything it caused and drains the changed list once.
+    pub fn tick(&mut self) {
+        self.send(Tick);
+        self.flush();
+    }
+
+    /// Ask the app to end with `code`: every runner returns it after the
+    /// current tick. Sends [`Exit`] so systems hear it. Only the first
+    /// call counts; later ones, from `Shutdown` systems too, are ignored.
+    pub fn exit(&mut self, code: u8) {
+        if let Some(first) = self.exit {
+            log::debug!("exit({code}) ignored: already exiting with {first}");
+            return;
+        }
+        self.exit = Some(code);
+        self.send(Exit { code });
+    }
+
+    /// The code [`App::exit`] was called with, if it was: runners check
+    /// it after each tick.
+    pub fn exit_code(&self) -> Option<u8> {
+        self.exit
+    }
+
+    /// The function [`App::run`] hands the app to: set by the module that
+    /// owns the loop, such as one that waits on the outside world. It
+    /// follows the runner contract: tick, return after a tick in which
+    /// [`App::exit_code`] became set, with that code.
+    ///
+    /// # Panics
+    ///
+    /// If a runner is already set: two modules both think they own the
+    /// loop.
+    #[track_caller]
+    pub fn set_runner(&mut self, runner: fn(&mut App) -> ExitCode) -> &mut Self {
+        assert!(self.runner.is_none(), "runner already set");
+        self.runner = Some(runner);
+        self
+    }
+
+    /// Hand the app to its runner ([`default_runner`](crate::default_runner)
+    /// if none was set); when it returns, send [`Shutdown`], flush, and
+    /// drop the app, resources in reverse insertion order. Returns the
+    /// runner's code, for `main` to return.
+    pub fn run(mut self) -> ExitCode {
+        let runner = self.runner.unwrap_or(default_runner);
+        let code = runner(&mut self);
+        self.send(Shutdown);
+        self.flush();
+        code
     }
 }
 

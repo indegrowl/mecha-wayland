@@ -37,6 +37,11 @@ impl<T> SlotTable<T> {
         self.entries[index].replace(value)
     }
 
+    /// Take the value at `slot`, leaving a hole.
+    pub(crate) fn remove(&mut self, slot: u32) -> Option<T> {
+        self.entries.get_mut(slot as usize)?.take()
+    }
+
     pub(crate) fn contains(&self, slot: u32) -> bool {
         self.get(slot).is_some()
     }

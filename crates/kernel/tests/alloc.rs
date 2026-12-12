@@ -63,3 +63,21 @@ fn steady_send_and_flush_allocate_nothing() {
     assert_eq!(allocs, 0);
     assert_eq!(app.resource::<Score>().0, 1001 * 6);
 }
+
+#[test]
+fn steady_tick_allocates_nothing() {
+    let mut app = App::new();
+    app.init_resource::<Score>().init_resource::<Seen>();
+    app.system::<kernel::Tick>(|app, _| app.resource_mut::<Score>().0 += 1)
+        .system::<OnChanged<Score>>(|app, _| app.resource_mut::<Seen>().0 += 1);
+    // Warm up: the first tick grows the buffers, the queue and the list.
+    app.tick();
+
+    let ((), allocs) = count(|| {
+        for _ in 0..1000 {
+            app.tick();
+        }
+    });
+    assert_eq!(allocs, 0);
+    assert_eq!(app.resource::<Seen>().0, 1001);
+}

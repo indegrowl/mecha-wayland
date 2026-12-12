@@ -166,6 +166,9 @@ pub(crate) struct Resources {
     /// `listed`). A `RefCell` so that guards on several entries at once
     /// can all push to it.
     changed: RefCell<Vec<u32>>,
+    /// Slots in first-insertion order, each once: the reverse is the
+    /// drop order.
+    order: Vec<u32>,
 }
 
 impl Resources {
@@ -173,6 +176,7 @@ impl Resources {
         Self {
             table: SlotTable::new(),
             changed: RefCell::new(Vec::new()),
+            order: Vec::new(),
         }
     }
 
@@ -186,6 +190,7 @@ impl Resources {
         let mut entry = Entry::new(value, false);
         flag(&mut entry.changed, &mut entry.listed, &self.changed, slot);
         self.table.insert(slot, entry);
+        self.order.push(slot);
         None
     }
 
@@ -194,6 +199,7 @@ impl Resources {
         let slot = R::__slot();
         if !self.table.contains(slot) {
             self.table.insert(slot, Entry::new(R::default(), false));
+            self.order.push(slot);
         }
     }
 
@@ -286,6 +292,16 @@ impl Resources {
 #[track_caller]
 fn not_inserted<R>() -> ! {
     not_inserted_named(type_name::<R>())
+}
+
+impl Drop for Resources {
+    /// Drop the resources in reverse insertion order, so one inserted
+    /// later (which may lean on an earlier one) goes first.
+    fn drop(&mut self) {
+        for &slot in self.order.iter().rev() {
+            drop(self.table.remove(slot));
+        }
+    }
 }
 
 /// Panic that the resource type `name` is not inserted.
