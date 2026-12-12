@@ -29,8 +29,10 @@ ci:
     cargo clippy -p kernel-bench --all-targets --features old -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features new -- -D warnings
     cargo test -p kernel -p kernel-derive -p shm -p kernel-testkit -p kernel-registry
-    # linkme does not build for wasm32: the registry must still check there.
+    # linkme does not build for wasm32: the registry and the kernel must
+    # still check there.
     cargo check -p kernel-registry --tests --target wasm32-unknown-unknown
+    cargo check -p kernel --target wasm32-unknown-unknown
     # Each bench scenario does the same work on both sides.
     cargo test -p kernel-bench --features old
     cargo test -p kernel-bench --features new

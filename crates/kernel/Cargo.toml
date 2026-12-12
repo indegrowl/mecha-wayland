@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 log.workspace = true
 kernel-derive.workspace = true
+kernel-registry.workspace = true
 smallvec.workspace = true
 
 [dev-dependencies]

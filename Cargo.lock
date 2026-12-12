@@ -624,6 +624,7 @@ name = "kernel"
 version = "0.1.0"
 dependencies = [
  "kernel-derive",
+ "kernel-registry",
  "kernel-testkit",
  "log",
  "smallvec",
