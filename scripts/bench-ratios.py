@@ -3,10 +3,12 @@
 
     bench-ratios.py CRITERION_DIR
 
-Every benchmark directory holding old/estimates.json (the old app's run,
-saved as baseline `old`) or new/estimates.json (the kernel's run) becomes
-one row: id, old and new mean time, and new/old. A side that is missing is
-shown, never dropped.
+Both runs are saved as named criterion baselines: `old` (the old app) and
+`kernel`. Every benchmark directory holding old/estimates.json or
+kernel/estimates.json becomes one row: id, old and new (kernel) mean time,
+and new/old. A side that is missing is shown, never dropped. Criterion's own
+new/ directory is never read: it holds whichever run touched the benchmark
+last, so the old run leaves a stale copy there.
 """
 import json
 import os
@@ -32,8 +34,8 @@ def main():
     rows = []
     for dirpath, dirnames, _ in os.walk(root):
         sides = {}
-        for side in ("old", "new"):
-            est = os.path.join(dirpath, side, "estimates.json")
+        for side, dirname in (("old", "old"), ("new", "kernel")):
+            est = os.path.join(dirpath, dirname, "estimates.json")
             if os.path.isfile(est):
                 sides[side] = mean_ns(est)
         if sides:

@@ -13,12 +13,17 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 thread_local! {
     static COUNT: Cell<u64> = const { Cell::new(0) };
 }
 
+/// Set by the first allocation through [`CountingAlloc`].
+static INSTALLED: AtomicBool = AtomicBool::new(false);
+
 fn bump() {
+    INSTALLED.store(true, Ordering::Relaxed);
     // `try_with`: allocations during thread teardown must not panic.
     let _ = COUNT.try_with(|c| c.set(c.get() + 1));
 }
@@ -62,9 +67,17 @@ unsafe impl GlobalAlloc for CountingAlloc {
 /// Run `f` and return its result with the number of allocations made on this
 /// thread while it ran.
 ///
-/// Returns 0 unless the test binary installed [`CountingAlloc`] as its
-/// global allocator.
+/// Panics unless the test binary installed [`CountingAlloc`] as its global
+/// allocator, so a forgotten `#[global_allocator]` can't pass as zero
+/// allocations.
 pub fn count<R>(f: impl FnOnce() -> R) -> (R, u64) {
+    // Any allocation proves (or disproves) that we are the allocator.
+    drop(std::hint::black_box(Box::new(0u8)));
+    assert!(
+        INSTALLED.load(Ordering::Relaxed),
+        "CountingAlloc is not the global allocator: add \
+         `#[global_allocator] static A: CountingAlloc = CountingAlloc;` to the test binary"
+    );
     let before = current();
     let result = f();
     (result, current() - before)

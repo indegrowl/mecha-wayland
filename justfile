@@ -25,6 +25,8 @@ kernel_crates := "-p kernel -p shm -p kernel-testkit -p kernel-bench"
 ci:
     cargo fmt {{kernel_crates}} --check
     cargo clippy -p kernel -p shm -p kernel-testkit --all-targets -- -D warnings
+    # No feature must still build: workspace-wide commands build it that way.
+    cargo clippy -p kernel-bench --all-targets -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features old -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features new -- -D warnings
     cargo test -p kernel -p shm -p kernel-testkit

@@ -6,10 +6,12 @@
 //! exports, so one bench source serves both sides; where the two APIs
 //! differ, the difference goes in a small per-side helper here, never in
 //! `benches/`. The `old` side is deleted once the kernel has proven itself.
+//!
+//! With neither feature the library is empty, so workspace-wide commands
+//! (`cargo test --workspace`, the pre-commit hook) still build; the bench
+//! binary then refuses to run.
 
 #[cfg(all(feature = "old", feature = "new"))]
-compile_error!("kernel-bench: enable exactly one of the `old` and `new` features");
-#[cfg(not(any(feature = "old", feature = "new")))]
 compile_error!("kernel-bench: enable exactly one of the `old` and `new` features");
 
 #[cfg(all(feature = "old", not(feature = "new")))]

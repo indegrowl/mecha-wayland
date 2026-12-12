@@ -5,7 +5,8 @@
 #
 # Checks the Comet is awake and quiet, cross-builds kernel-bench twice
 # (features `old` and `new`), runs old then new back to back on the Comet
-# with a throwaway criterion baseline, and prints new/old ratios. FILTER is
+# saving them as criterion baselines `old` and `kernel` in a throwaway
+# directory, and prints new/old ratios. FILTER is
 # criterion's benchmark name filter. Nothing is kept on the Comet afterwards.
 #
 # Env:
@@ -39,22 +40,29 @@ mkdir -p "$OUT"
 LOG=$OUT/$STAMP.txt
 exec > >(tee "$LOG") 2>&1
 
-echo "== Comet checks ($COMET)"
-remote true || { echo "can't ssh to $COMET_USER@$COMET"; exit 1; }
-if ! remote 'cat /sys/class/drm/card*-DSI-*/dpms 2>/dev/null' | grep -qx On; then
-    echo "Comet screen is off (asleep?): wake it, then rerun"
-    exit 1
-fi
-# Percent of CPU time busy (not idle or iowait) across all cores over 2 s.
-busy=$(remote 'a=($(head -1 /proc/stat)); sleep 2; b=($(head -1 /proc/stat))
-    t=0; for i in 1 2 3 4 5 6 7 8; do t=$((t + b[i] - a[i])); done
-    idle=$(( b[4] - a[4] + b[5] - a[5] )); echo $(( 100 * (t - idle) / t ))')
-if [ "${FORCE:-0}" != 1 ] && [ "$busy" -ge "$QUIET_CPU" ]; then
-    echo "Comet is busy: CPU ${busy}% busy (limit ${QUIET_CPU}%; FORCE=1 to run anyway)"
-    remote 'ps -eo pcpu,comm --sort=-pcpu | head -6'
-    exit 1
-fi
-echo "awake, CPU ${busy}% busy"
+screen_on() { remote 'cat /sys/class/drm/card*-DSI-*/dpms 2>/dev/null' | grep -qx On; }
+
+# Checks the Comet is reachable, awake and quiet; run before the builds (fail
+# fast) and again right before the benches (the builds can take minutes).
+check_comet() {
+    echo "== Comet checks ($COMET)"
+    remote true || { echo "can't ssh to $COMET_USER@$COMET"; exit 1; }
+    if ! screen_on; then
+        echo "Comet screen is off (asleep?): wake it, then rerun"
+        exit 1
+    fi
+    # Percent of CPU time busy (not idle or iowait) across all cores over 2 s.
+    busy=$(remote 'a=($(head -1 /proc/stat)); sleep 2; b=($(head -1 /proc/stat))
+        t=0; for i in 1 2 3 4 5 6 7 8; do t=$((t + b[i] - a[i])); done
+        idle=$(( b[4] - a[4] + b[5] - a[5] )); echo $(( 100 * (t - idle) / t ))')
+    if [ "${FORCE:-0}" != 1 ] && [ "$busy" -ge "$QUIET_CPU" ]; then
+        echo "Comet is busy: CPU ${busy}% busy (limit ${QUIET_CPU}%; FORCE=1 to run anyway)"
+        remote 'ps -eo pcpu,comm --sort=-pcpu | head -6'
+        exit 1
+    fi
+    echo "awake, CPU ${busy}% busy"
+}
+check_comet
 
 # Builds the bench binary for one side and copies it to $OUT/kernel-bench-SIDE.
 build() {
@@ -78,6 +86,8 @@ run_locked() {
 build old
 build new
 
+check_comet
+
 RUN=kernel-bench/run-$STAMP
 cleanup() { remote "rm -rf ~/$RUN" || true; }
 trap cleanup EXIT
@@ -86,7 +96,12 @@ echo "== Running on the Comet ($RUN)"
 remote "mkdir -p ~/$RUN"
 to_comet "$OUT/kernel-bench-old" "$OUT/kernel-bench-new" "$COMET_USER@$COMET:$RUN/"
 remote "cd ~/$RUN && CRITERION_HOME=\$PWD/criterion ./kernel-bench-old --bench --save-baseline old ${FILTER[*]@Q}"
-remote "cd ~/$RUN && CRITERION_HOME=\$PWD/criterion ./kernel-bench-new --bench --baseline old ${FILTER[*]@Q}"
+remote "cd ~/$RUN && CRITERION_HOME=\$PWD/criterion ./kernel-bench-new --bench --save-baseline kernel ${FILTER[*]@Q}"
+
+if ! screen_on; then
+    echo "Comet screen went off during the run: these numbers are not comparable, rerun"
+    exit 1
+fi
 
 echo "== new/old"
 to_comet "$COMET_USER@$COMET:$RUN/criterion/" "$OUT/criterion-$STAMP/"
