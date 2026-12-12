@@ -60,6 +60,7 @@ members = [
     "crates/logind",
     "crates/kernel",
     "crates/shm",
+    "crates/kernel-testkit",
 ]
 resolver = "3"
 
@@ -89,6 +90,7 @@ mechanix-widgets = { path = "crates/mechanix-widgets" }
 logind = { path = "crates/logind" }
 kernel = { path = "crates/kernel" }
 shm = { path = "crates/shm" }
+kernel-testkit = { path = "crates/kernel-testkit" }
 chrono = "0.4"
 criterion = { version = "0.8", default-features = false, features = [
     "cargo_bench_support",

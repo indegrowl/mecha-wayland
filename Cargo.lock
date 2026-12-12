@@ -468,6 +468,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kernel-testkit"
+version = "0.1.0"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
