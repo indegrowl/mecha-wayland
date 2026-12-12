@@ -195,10 +195,22 @@ mod scenarios {
         group.finish();
     }
 
+    /// New side only: the old `app` has no registry, so the ratios show
+    /// this as missing an old side.
+    #[cfg(feature = "new")]
+    fn registry(c: &mut Criterion) {
+        use kernel_bench::build_registry;
+
+        eprintln!("registry/build: {} entries", build_registry());
+        let mut group = c.benchmark_group("registry");
+        group.bench_function("build", |b| b.iter(build_registry));
+        group.finish();
+    }
+
     #[cfg(not(feature = "new"))]
     criterion_group!(benches, app, resource, event, drain, tick);
     #[cfg(feature = "new")]
-    criterion_group!(benches, app, resource, event, drain, call, tick);
+    criterion_group!(benches, app, resource, event, drain, call, tick, registry);
 }
 
 #[cfg(any(feature = "old", feature = "new"))]

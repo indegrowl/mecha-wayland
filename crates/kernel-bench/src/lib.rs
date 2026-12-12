@@ -410,3 +410,35 @@ pub fn tick_app(systems: usize) -> App {
 pub fn tick(app: &mut App) {
     app.tick();
 }
+
+/// Declares the 1000 synthetic resources `X0`..`X999`, so
+/// `registry/build` sorts and checks a registry of realistic size. New
+/// side only: the old `app` has no registry. The names come from
+/// `build.rs`.
+#[cfg(all(feature = "new", not(feature = "old")))]
+macro_rules! registry_1k {
+    ($($x:ident),* $(,)?) => {
+        /// Synthetic registry entries for `registry/build`.
+        pub mod synthetic {
+            resources!($($x),*);
+        }
+    };
+}
+
+#[cfg(all(feature = "new", not(feature = "old")))]
+include!(concat!(env!("OUT_DIR"), "/registry_1k.rs"));
+
+/// Builds the registry over every export linked in, the 1000 synthetic
+/// resources included, and returns how many entries it has.
+///
+/// # Panics
+///
+/// If a name is exported twice.
+#[cfg(all(feature = "new", not(feature = "old")))]
+pub fn build_registry() -> usize {
+    use kernel::registry::{EXPORTS, Registry};
+    match Registry::build(&EXPORTS) {
+        Ok(registry) => registry.len(),
+        Err(err) => panic!("{err}"),
+    }
+}

@@ -33,6 +33,8 @@ ci:
     # still check there.
     cargo check -p kernel-registry --tests --target wasm32-unknown-unknown
     cargo check -p kernel --target wasm32-unknown-unknown
+    # The exported schema hashes, as consts: the same on wasm32.
+    cargo check -p kernel --target wasm32-unknown-unknown --test exports
     # Each bench scenario does the same work on both sides.
     cargo test -p kernel-bench --features old
     cargo test -p kernel-bench --features new

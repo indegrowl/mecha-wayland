@@ -75,3 +75,12 @@ fn empty_tick_does_nothing_visible() {
     let mut app = tick_app(0);
     assert_eq!(count_delta(&mut app, tick), 0);
 }
+
+/// `registry/build` sees the 1000 synthetic resources, each with its
+/// `OnChanged` entry. New side only.
+#[cfg(feature = "new")]
+#[test]
+fn registry_holds_the_synthetic_resources() {
+    let len = kernel_bench::build_registry();
+    assert!(len >= 2000, "only {len} entries");
+}
