@@ -1,7 +1,7 @@
 //! The registry: what the derives and `#[call]` export, by name. This
 //! package is `kernel`, so every name here starts `kernel::`.
 
-use kernel::registry::{Kind, registry};
+use kernel::registry::{Export, Kind, Param, registry};
 use kernel::{App, Resource, call};
 
 #[derive(Resource, Default)]
@@ -135,7 +135,16 @@ fn ref_params_record_referent() {
     let owned = registry.get("kernel::rank_owned").expect("rank_owned");
     assert!(!owned.params[0].by_ref);
     assert_eq!(owned.params[0].ty.hash, rank.params[0].ty.hash);
-    assert_ne!(owned.hash(), rank.hash());
+    // The same entry with only the by-ref flag flipped hashes differently.
+    let by_ref = Export {
+        params: Box::leak(Box::new([Param {
+            by_ref: true,
+            ..owned.params[0]
+        }])),
+        ..*owned
+    };
+    assert_eq!(by_ref.params[0].ty.hash, owned.params[0].ty.hash);
+    assert_ne!(by_ref.hash(), owned.hash());
 }
 
 #[test]

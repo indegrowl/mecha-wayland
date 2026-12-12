@@ -76,13 +76,15 @@ pub struct Param {
     pub by_ref: bool,
 }
 
-/// What an export is.
+/// What an export is. [`Export::hash`] hashes the discriminant, so each is
+/// written out and never changes (`tests/golden.rs` pins them).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
 pub enum Kind {
-    Resource,
-    Event,
-    Changed,
-    Call,
+    Resource = 0,
+    Event = 1,
+    Changed = 2,
+    Call = 3,
 }
 
 /// One entry in [`EXPORTS`]: a named resource, event, change or call, the
