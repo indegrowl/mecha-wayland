@@ -15,6 +15,7 @@ atlas = { workspace = true, features = ["svg"] }
 geometry.workspace = true
 gles.workspace = true
 interactivity.workspace = true
+kernel.workspace = true
 layout.workspace = true
 paint.workspace = true
 presentation.workspace = true
@@ -62,6 +63,7 @@ members = [
     "crates/shm",
     "crates/kernel-testkit",
     "crates/kernel-bench",
+    "crates/kernel-derive",
 ]
 resolver = "3"
 
@@ -92,6 +94,7 @@ logind = { path = "crates/logind" }
 kernel = { path = "crates/kernel" }
 shm = { path = "crates/shm" }
 kernel-testkit = { path = "crates/kernel-testkit" }
+kernel-derive = { path = "crates/kernel-derive" }
 chrono = "0.4"
 criterion = { version = "0.8", default-features = false, features = [
     "cargo_bench_support",
@@ -105,9 +108,13 @@ libc = "0.2"
 libloading = "0.8"
 log = "0.4"
 png = "0.18"
+proc-macro-crate = "3"
+proc-macro2 = "1"
+quote = "1"
 resvg = { version = "0.44", default-features = false }
 rustix = "1.1"
 smallvec = "1"
+syn = "2"
 taffy = { version = "0.10.1", default-features = false, features = [
     "std",
     "flexbox",

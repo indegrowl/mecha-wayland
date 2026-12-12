@@ -17,18 +17,18 @@ test:
 # What must pass before a commit: formatting, then tests.
 check: fmt-check test
 
-ci_crates := "-p kernel -p shm -p kernel-testkit -p kernel-bench"
+ci_crates := "-p kernel -p kernel-derive -p shm -p kernel-testkit -p kernel-bench"
 
 # What CI runs on the fork: checks for the kernel crates only, formatting
 # included (no benches run). Other crates join as they move onto the kernel.
 ci:
     cargo fmt {{ci_crates}} --check
-    cargo clippy -p kernel -p shm -p kernel-testkit --all-targets -- -D warnings
+    cargo clippy -p kernel -p kernel-derive -p shm -p kernel-testkit --all-targets -- -D warnings
     # No feature must still build: workspace-wide commands build it that way.
     cargo clippy -p kernel-bench --all-targets -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features old -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features new -- -D warnings
-    cargo test -p kernel -p shm -p kernel-testkit
+    cargo test -p kernel -p kernel-derive -p shm -p kernel-testkit
     bash scripts/test-bench-ratios.sh
     cargo bench -p kernel-bench --features old --no-run
     cargo bench -p kernel-bench --features new --no-run

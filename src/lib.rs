@@ -4,6 +4,8 @@
 
 pub use config;
 pub use dbus;
+#[doc(hidden)]
+pub use kernel as __kernel;
 /// Not in [`prelude`]: its signals' names are logind's, and plain.
 pub use logind;
 pub use mechanix_widgets;
