@@ -183,9 +183,8 @@ impl Resources {
             let mut guard = self.get_mut::<R>();
             return Some(std::mem::replace(&mut *guard, value));
         }
-        let mut entry = Entry::new(value, true);
-        entry.listed = true;
-        self.changed.get_mut().push(slot);
+        let mut entry = Entry::new(value, false);
+        flag(&mut entry.changed, &mut entry.listed, &self.changed, slot);
         self.table.insert(slot, entry);
         None
     }
@@ -224,6 +223,19 @@ impl Resources {
         ResourceMut::new(entry, &self.changed, slot)
     }
 
+    /// The entries at `slots`, in the order named (`None` for an absent
+    /// one), and the changed list their guards flag onto.
+    ///
+    /// # Panics
+    ///
+    /// If a slot is named twice.
+    pub(crate) fn entries_mut<const N: usize>(
+        &mut self,
+        slots: [u32; N],
+    ) -> ([Option<&mut Entry>; N], &RefCell<Vec<u32>>) {
+        (self.table.get_disjoint_mut(slots), &self.changed)
+    }
+
     /// Clear `R`'s changed bit and return what it was. The slot stays
     /// listed: the next drain skips it. Panics if `R` is not inserted.
     #[track_caller]
@@ -256,7 +268,14 @@ impl Resources {
 #[cold]
 #[track_caller]
 fn not_inserted<R>() -> ! {
-    panic!("resource {} is not inserted", type_name::<R>())
+    not_inserted_named(type_name::<R>())
+}
+
+/// Panic that the resource type `name` is not inserted.
+#[cold]
+#[track_caller]
+pub(crate) fn not_inserted_named(name: &str) -> ! {
+    panic!("resource {name} is not inserted")
 }
 
 #[cfg(test)]

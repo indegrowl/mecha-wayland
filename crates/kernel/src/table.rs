@@ -47,7 +47,6 @@ impl<T> SlotTable<T> {
     /// # Panics
     ///
     /// If a slot is named twice, present or not.
-    #[allow(dead_code, reason = "the resource queries take entries with it")]
     pub(crate) fn get_disjoint_mut<const N: usize>(
         &mut self,
         slots: [u32; N],

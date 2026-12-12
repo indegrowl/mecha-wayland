@@ -1,6 +1,7 @@
 //! The `App`: the program's state.
 
 use crate::Resource;
+use crate::query::Query;
 use crate::resource::{ResourceMut, Resources};
 
 /// The program's state.
@@ -43,6 +44,7 @@ impl App {
         self
     }
 
+    /// Whether an `R` is inserted.
     pub fn has_resource<R: Resource>(&self) -> bool {
         self.resources.contains::<R>()
     }
@@ -65,6 +67,39 @@ impl App {
     #[track_caller]
     pub fn resource_mut<R: Resource>(&mut self) -> ResourceMut<'_, R> {
         self.resources.get_mut()
+    }
+
+    /// Several resources at once: `&R` for each [`Res<R>`](crate::Res),
+    /// a [`ResourceMut`] for each [`ResMut<R>`](crate::ResMut), as a tuple
+    /// when `Q` is one.
+    ///
+    /// ```
+    /// use kernel::{App, Res, ResMut, Resource};
+    ///
+    /// #[derive(Resource)]
+    /// struct Speed(u32);
+    /// #[derive(Resource)]
+    /// struct Distance(u32);
+    ///
+    /// let mut app = App::new();
+    /// app.insert_resource(Speed(3));
+    /// app.insert_resource(Distance(0));
+    /// let (speed, mut distance) = app.query::<(Res<Speed>, ResMut<Distance>)>();
+    /// distance.0 += speed.0;
+    /// assert_eq!(app.resource::<Distance>().0, 3);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If a named resource is not inserted, or if `Q` names one resource
+    /// twice, at least once as `ResMut`.
+    #[track_caller]
+    pub fn query<Q: Query>(&mut self) -> Q::Out<'_> {
+        Q::fetch(self)
+    }
+
+    pub(crate) fn resources_mut(&mut self) -> &mut Resources {
+        &mut self.resources
     }
 
     /// Clear `R`'s changed bit and return what it was.
