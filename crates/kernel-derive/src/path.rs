@@ -11,7 +11,10 @@ use quote::quote;
 /// kernel itself, its integration tests and its doc tests get `::kernel`,
 /// which the kernel's `extern crate self as kernel;` makes resolve. Else the
 /// facade's hidden re-export. No override and no third-crate re-export.
+///
+/// `derive` names the derive in the error.
 pub(crate) fn resolve(
+    derive: &str,
     kernel: Option<FoundCrate>,
     facade: Option<FoundCrate>,
 ) -> Result<TokenStream2, String> {
@@ -26,10 +29,9 @@ pub(crate) fn resolve(
             Ok(quote!(::#name::__kernel))
         }
         // The facade itself depends on `kernel`, so it never gets here.
-        (None, Some(FoundCrate::Itself) | None) => Err(
-            "#[derive(Resource)] needs a direct dependency on `kernel` or `mecha-wayland`"
-                .to_owned(),
-        ),
+        (None, Some(FoundCrate::Itself) | None) => Err(format!(
+            "#[derive({derive})] needs a direct dependency on `kernel` or `mecha-wayland`"
+        )),
     }
 }
 
@@ -43,34 +45,34 @@ mod tests {
 
     #[test]
     fn direct_kernel_wins_over_the_facade() {
-        let path = resolve(name("kernel"), name("mecha_wayland")).unwrap();
+        let path = resolve("Resource", name("kernel"), name("mecha_wayland")).unwrap();
         assert_eq!(path.to_string(), ":: kernel");
     }
 
     #[test]
     fn a_renamed_kernel_uses_its_name() {
-        let path = resolve(name("core_kernel"), None).unwrap();
+        let path = resolve("Resource", name("core_kernel"), None).unwrap();
         assert_eq!(path.to_string(), ":: core_kernel");
     }
 
     #[test]
     fn itself_is_the_kernel_path() {
-        let path = resolve(Some(FoundCrate::Itself), None).unwrap();
+        let path = resolve("Resource", Some(FoundCrate::Itself), None).unwrap();
         assert_eq!(path.to_string(), ":: kernel");
     }
 
     #[test]
     fn the_facade_goes_through_its_hidden_reexport() {
-        let path = resolve(None, name("mecha_wayland")).unwrap();
+        let path = resolve("Resource", None, name("mecha_wayland")).unwrap();
         assert_eq!(path.to_string(), ":: mecha_wayland :: __kernel");
     }
 
     #[test]
-    fn neither_is_an_error() {
-        let err = resolve(None, None).unwrap_err();
+    fn neither_is_an_error_naming_the_derive() {
+        let err = resolve("Event", None, None).unwrap_err();
         assert_eq!(
             err,
-            "#[derive(Resource)] needs a direct dependency on `kernel` or `mecha-wayland`"
+            "#[derive(Event)] needs a direct dependency on `kernel` or `mecha-wayland`"
         );
     }
 }

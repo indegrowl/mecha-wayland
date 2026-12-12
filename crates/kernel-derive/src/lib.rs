@@ -1,10 +1,12 @@
-//! `#[derive(Resource)]` for the mecha-wayland kernel.
+//! `#[derive(Resource)]` and `#[derive(Event)]` for the mecha-wayland
+//! kernel.
 
 mod path;
 
 use proc_macro::TokenStream;
 use proc_macro_crate::crate_name;
-use quote::quote;
+use proc_macro2::TokenStream as TokenStream2;
+use quote::{format_ident, quote};
 use syn::{DeriveInput, parse_macro_input};
 
 /// Makes a type a kernel resource: writes the hidden `__slot` method that
@@ -15,7 +17,73 @@ use syn::{DeriveInput, parse_macro_input};
 #[proc_macro_derive(Resource, attributes(native))]
 pub fn derive_resource(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let kernel = match path::resolve(crate_name("kernel").ok(), crate_name("mecha-wayland").ok()) {
+    derive(
+        &input,
+        &Kind {
+            name: "Resource",
+            cell: "SlotCell",
+            generic_fn: "generic_slot",
+            generic_error: "a generic resource can't be exported (one name for many types): mark it #[native]",
+        },
+        |_, slot| {
+            quote! {
+                fn __slot() -> u32 {
+                    #slot
+                }
+            }
+        },
+    )
+}
+
+/// Makes a type a kernel event: writes the hidden `__route` method that
+/// numbers the type among events. The only way to implement `Event`.
+///
+/// A generic type must be marked `#[native]`, as for `Resource`.
+#[proc_macro_derive(Event, attributes(native))]
+pub fn derive_event(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derive(
+        &input,
+        &Kind {
+            name: "Event",
+            cell: "EventSlotCell",
+            generic_fn: "generic_event_slot",
+            generic_error: "a generic event can't be exported (one name for many types): mark it #[native]",
+        },
+        |kernel, slot| {
+            quote! {
+                fn __route() -> #kernel::__private::Route {
+                    #kernel::__private::Route::Event(#slot)
+                }
+            }
+        },
+    )
+}
+
+/// What a slot-numbered trait's derive differs in.
+struct Kind {
+    /// The trait, under `kernel`.
+    name: &'static str,
+    /// The `__private` cell a plain type's `static` is.
+    cell: &'static str,
+    /// The `__private` function a generic type's slot comes from.
+    generic_fn: &'static str,
+    /// The error on a generic type without `#[native]`.
+    generic_error: &'static str,
+}
+
+/// The impl of `kind`'s trait for `input`: `method` builds its items from
+/// the kernel path and an expression for the type's slot.
+fn derive(
+    input: &DeriveInput,
+    kind: &Kind,
+    method: impl FnOnce(&TokenStream2, TokenStream2) -> TokenStream2,
+) -> TokenStream {
+    let kernel = match path::resolve(
+        kind.name,
+        crate_name("kernel").ok(),
+        crate_name("mecha-wayland").ok(),
+    ) {
         Ok(path) => path,
         Err(message) => {
             return syn::Error::new_spanned(&input.ident, message)
@@ -29,27 +97,26 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
     let name = &input.ident;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
-    let body = if !generic {
-        quote! {
-            static SLOT: #kernel::__private::SlotCell = #kernel::__private::SlotCell::new();
+    let slot = if !generic {
+        let cell = format_ident!("{}", kind.cell);
+        quote! {{
+            static SLOT: #kernel::__private::#cell = #kernel::__private::#cell::new();
             SLOT.get()
-        }
+        }}
     } else if native {
-        quote! { #kernel::__private::generic_slot::<Self>() }
+        let generic_fn = format_ident!("{}", kind.generic_fn);
+        quote! { #kernel::__private::#generic_fn::<Self>() }
     } else {
-        return syn::Error::new_spanned(
-            &input.generics,
-            "a generic resource can't be exported (one name for many types): mark it #[native]",
-        )
-        .to_compile_error()
-        .into();
+        return syn::Error::new_spanned(&input.generics, kind.generic_error)
+            .to_compile_error()
+            .into();
     };
 
+    let trait_name = format_ident!("{}", kind.name);
+    let items = method(&kernel, slot);
     quote! {
-        impl #impl_generics #kernel::Resource for #name #ty_generics #where_clause {
-            fn __slot() -> u32 {
-                #body
-            }
+        impl #impl_generics #kernel::#trait_name for #name #ty_generics #where_clause {
+            #items
         }
     }
     .into()

@@ -1,6 +1,7 @@
 use std::sync::{Arc, Barrier};
 
-use kernel::Resource;
+use kernel::__private::Route;
+use kernel::{Event, OnChanged, Resource};
 
 #[derive(Resource)]
 struct A;
@@ -105,4 +106,24 @@ fn generic_slots_agree_across_threads() {
     for pair in sorted.windows(2) {
         assert_ne!(pair[0], pair[1]);
     }
+}
+
+#[derive(Event)]
+struct E1;
+#[derive(Event)]
+struct E2(#[allow(dead_code)] u8);
+#[derive(Event)]
+#[native]
+struct GE<T: 'static>(#[allow(dead_code)] T);
+
+#[test]
+fn events_have_their_own_stable_slots() {
+    assert_eq!(E1::__route(), E1::__route());
+    assert_ne!(E1::__route(), E2::__route());
+    assert_ne!(GE::<u8>::__route(), GE::<u16>::__route());
+}
+
+#[test]
+fn on_changed_routes_to_the_resource_slot() {
+    assert_eq!(OnChanged::<A>::__route(), Route::Changed(A::__slot()));
 }

@@ -1,7 +1,7 @@
 //! Per-type slot numbers: what the derives' generated code calls.
 //!
 //! A type's slot is its index in an app's tables. Each kind of type
-//! (resources now; events and components later) has its own process-wide
+//! (resources, events; components later) has its own process-wide
 //! counter, so every `App` in the process agrees on the numbers and an app
 //! without some type has a hole there.
 
@@ -18,17 +18,61 @@ pub mod __private {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{LazyLock, OnceLock, RwLock};
 
-    /// The next free resource slot.
-    static RESOURCE_SLOTS: AtomicU32 = AtomicU32::new(0);
+    pub use crate::event::Route;
 
-    fn next_resource_slot() -> u32 {
-        let slot = RESOURCE_SLOTS.fetch_add(1, Ordering::Relaxed);
-        assert!(
-            slot < super::FIRST_RESERVED_SLOT,
-            "out of resource slots: the top ones are reserved for query sentinels"
-        );
-        slot
+    /// One kind of type's slots: a counter for the plain types and a map
+    /// for the generic ones.
+    struct Kind {
+        /// What the slots number, for the out-of-slots panic.
+        name: &'static str,
+        /// The next free slot.
+        next: AtomicU32,
+        /// Slots of the generic types, which can't own a `static` each (a
+        /// `static` in a generic function is one for every instance).
+        generic: LazyLock<RwLock<SlotMap>>,
     }
+
+    impl Kind {
+        const fn new(name: &'static str) -> Self {
+            Self {
+                name,
+                next: AtomicU32::new(0),
+                generic: LazyLock::new(Default::default),
+            }
+        }
+
+        fn next_slot(&self) -> u32 {
+            let slot = self.next.fetch_add(1, Ordering::Relaxed);
+            assert!(
+                slot < super::FIRST_RESERVED_SLOT,
+                "out of {} slots: the top ones are reserved for query sentinels",
+                self.name
+            );
+            slot
+        }
+
+        /// The generic type `T`'s slot, taken on first use.
+        fn generic_slot<T: 'static>(&self) -> u32 {
+            let id = TypeId::of::<T>();
+            if let Some(&slot) = self
+                .generic
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&id)
+            {
+                return slot;
+            }
+            *self
+                .generic
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry(id)
+                .or_insert_with(|| self.next_slot())
+        }
+    }
+
+    static RESOURCES: Kind = Kind::new("resource");
+    static EVENTS: Kind = Kind::new("event");
 
     /// One non-generic resource type's slot, taken on first use.
     pub struct SlotCell(OnceLock<u32>);
@@ -42,7 +86,24 @@ pub mod __private {
 
         #[inline]
         pub fn get(&self) -> u32 {
-            *self.0.get_or_init(next_resource_slot)
+            *self.0.get_or_init(|| RESOURCES.next_slot())
+        }
+    }
+
+    /// One non-generic event type's slot, taken on first use. Events count
+    /// apart from resources.
+    pub struct EventSlotCell(OnceLock<u32>);
+
+    impl EventSlotCell {
+        // Only the derive's `static`s build one: no `Default`.
+        #[allow(clippy::new_without_default)]
+        pub const fn new() -> Self {
+            Self(OnceLock::new())
+        }
+
+        #[inline]
+        pub fn get(&self) -> u32 {
+            *self.0.get_or_init(|| EVENTS.next_slot())
         }
     }
 
@@ -71,24 +132,13 @@ pub mod __private {
 
     type SlotMap = HashMap<TypeId, u32, BuildHasherDefault<TypeIdHasher>>;
 
-    /// Slots of the generic resource types, which can't own a `static`
-    /// each (a `static` in a generic function is one for every instance).
-    static GENERIC_RESOURCE_SLOTS: LazyLock<RwLock<SlotMap>> = LazyLock::new(Default::default);
-
     /// A generic `#[native]` resource type's slot, taken on first use.
     pub fn generic_slot<T: 'static>() -> u32 {
-        let id = TypeId::of::<T>();
-        if let Some(&slot) = GENERIC_RESOURCE_SLOTS
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&id)
-        {
-            return slot;
-        }
-        *GENERIC_RESOURCE_SLOTS
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(id)
-            .or_insert_with(next_resource_slot)
+        RESOURCES.generic_slot::<T>()
+    }
+
+    /// A generic `#[native]` event type's slot, taken on first use.
+    pub fn generic_event_slot<T: 'static>() -> u32 {
+        EVENTS.generic_slot::<T>()
     }
 }

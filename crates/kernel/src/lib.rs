@@ -8,12 +8,15 @@
 extern crate self as kernel;
 
 mod app;
+mod event;
 mod query;
 mod resource;
 mod slot;
 mod table;
 
 pub use app::App;
+pub use event::{Event, OnChanged};
+pub use kernel_derive::Event;
 pub use kernel_derive::Resource;
 pub use query::{Query, Res, ResMut};
 pub use resource::{Resource, ResourceMut};
