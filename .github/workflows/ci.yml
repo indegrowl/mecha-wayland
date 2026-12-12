@@ -1,0 +1,20 @@
+# Checks for the kernel crates. Everything runs through `just ci`, so a local
+# `just ci` is exactly what CI does. Benches are never run here: they run by
+# hand on the Comet (`just bench-comet`).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@just
+      - run: just ci

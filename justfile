@@ -17,6 +17,21 @@ test:
 # What must pass before a commit: formatting, then tests.
 check: fmt-check test
 
+kernel_crates := "-p kernel -p shm -p kernel-testkit -p kernel-bench"
+
+# What CI runs on the fork: checks for the kernel crates only (no benches
+# run). Formatting is scoped too: tests/gpu_timing.rs from dev already fails
+# `cargo fmt --all --check`.
+ci:
+    cargo fmt {{kernel_crates}} --check
+    cargo clippy -p kernel -p shm -p kernel-testkit --all-targets -- -D warnings
+    cargo clippy -p kernel-bench --all-targets --features old -- -D warnings
+    cargo clippy -p kernel-bench --all-targets --features new -- -D warnings
+    cargo test -p kernel -p shm -p kernel-testkit
+    bash scripts/test-bench-ratios.sh
+    cargo bench -p kernel-bench --features old --no-run
+    cargo bench -p kernel-bench --features new --no-run
+
 # Install the git pre-commit hook.
 setup:
     ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit
