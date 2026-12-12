@@ -10,6 +10,7 @@ extern crate self as kernel;
 mod app;
 mod call;
 mod event;
+mod module;
 mod query;
 mod queue;
 mod resource;
@@ -22,6 +23,7 @@ pub use call::{Call, call};
 pub use event::{Event, OnChanged};
 pub use kernel_derive::Event;
 pub use kernel_derive::Resource;
+pub use module::Module;
 pub use query::{Query, Res, ResMut};
 pub use resource::{Resource, ResourceMut};
 #[doc(hidden)]

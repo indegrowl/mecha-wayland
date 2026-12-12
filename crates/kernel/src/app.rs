@@ -1,5 +1,6 @@
 //! The `App`: the program's state.
 
+use std::any::TypeId;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -9,7 +10,7 @@ use crate::queue::{EventEntry, Job};
 use crate::resource::{ResourceMut, Resources};
 use crate::system::{ChangedEntry, SystemId};
 use crate::table::SlotTable;
-use crate::{Event, Resource};
+use crate::{Event, Module, Resource};
 
 /// The program's state.
 ///
@@ -28,6 +29,8 @@ pub struct App {
     /// Whether a [`App::flush`] is running, so a nested one skips the
     /// drain.
     flushing: bool,
+    /// The module types installed so far.
+    installed: Vec<TypeId>,
 }
 
 impl std::fmt::Debug for App {
@@ -52,6 +55,7 @@ impl App {
             queue: VecDeque::new(),
             pending: Vec::new(),
             flushing: false,
+            installed: Vec::new(),
         }
     }
 
@@ -281,6 +285,25 @@ impl App {
                 .resources
                 .any_changed(|slot| has_live(&self.changed_systems, slot))
             || self.pending.iter().any(|check| check(self))
+    }
+
+    /// Install `module` now. See [`Module`].
+    ///
+    /// # Panics
+    ///
+    /// If a module of the same type was installed already, here or
+    /// further up the current `install`.
+    #[track_caller]
+    pub fn add_module<M: Module>(&mut self, module: M) -> &mut Self {
+        let id = TypeId::of::<M>();
+        assert!(
+            !self.installed.contains(&id),
+            "module {} installed twice",
+            std::any::type_name::<M>()
+        );
+        self.installed.push(id);
+        module.install(self);
+        self
     }
 }
 
