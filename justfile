@@ -19,9 +19,8 @@ check: fmt-check test
 
 kernel_crates := "-p kernel -p shm -p kernel-testkit -p kernel-bench"
 
-# What CI runs on the fork: checks for the kernel crates only (no benches
-# run). Formatting is scoped too: tests/gpu_timing.rs from dev already fails
-# `cargo fmt --all --check`.
+# What CI runs on the fork: checks for the kernel crates only, formatting
+# included (no benches run). Other crates join as they move onto the kernel.
 ci:
     cargo fmt {{kernel_crates}} --check
     cargo clippy -p kernel -p shm -p kernel-testkit --all-targets -- -D warnings
