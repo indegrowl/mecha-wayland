@@ -18,6 +18,11 @@ use crate::{Event, Module, Resource, Shutdown};
 ///
 /// Holds the resources, the systems and the event queue; later kernel
 /// parts add the registry and the tree.
+///
+/// Its life: [`App::add_module`]s install; [`App::run`] hands it to the
+/// runner, which [`App::tick`]s until [`App::exit`] (the default runner
+/// also stops once no work is left); then [`Shutdown`] is sent and the
+/// resources drop in reverse insertion order.
 pub struct App {
     resources: Resources,
     /// Each sent event type's systems and buffer, by event slot.
@@ -358,13 +363,17 @@ impl App {
     /// Hand the app to its runner ([`default_runner`](crate::default_runner)
     /// if none was set); when it returns, send [`Shutdown`], flush, and
     /// drop the app, resources in reverse insertion order. Returns the
-    /// runner's code, for `main` to return.
+    /// code [`App::exit`] was called with, if it was (also from a
+    /// `Shutdown` system, or under a runner that ignored it), else the
+    /// runner's, for `main` to return.
     pub fn run(mut self) -> ExitCode {
         let runner = self.runner.unwrap_or(default_runner);
         let code = runner(&mut self);
         self.send(Shutdown);
         self.flush();
-        code
+        // `exit` decides: a runner that ignored it, or a first `exit` from
+        // a `Shutdown` system, still ends the app with its code.
+        self.exit_code().map_or(code, ExitCode::from)
     }
 }
 

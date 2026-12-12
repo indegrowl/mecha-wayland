@@ -223,3 +223,21 @@ fn plain_drop_uses_the_same_order() {
     assert_eq!(*log.borrow(), ["B", "A"]);
     assert_eq!(shut.get(), 0);
 }
+
+#[test]
+fn first_exit_from_shutdown_sets_the_code() {
+    let mut app = App::new();
+    app.system::<Shutdown>(|app, _| app.exit(2));
+    assert_eq!(app.run(), ExitCode::from(2));
+}
+
+#[test]
+fn exit_overrides_a_runner_that_ignores_it() {
+    let mut app = App::new();
+    app.set_runner(|app| {
+        app.exit(6);
+        app.tick();
+        ExitCode::SUCCESS
+    });
+    assert_eq!(app.run(), ExitCode::from(6));
+}
