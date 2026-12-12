@@ -185,6 +185,132 @@ pub fn send_chain(app: &mut App, n: u32) {
     send(app, Chain(n));
 }
 
+// ── scenarios ───────────────────────────────────────────────────────────
+//
+// Each bench's setup and the body of one iteration, so `benches/` times
+// exactly what `tests/scenarios.rs` checks.
+
+/// An app holding `R0`..`R63`.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn full_app() -> App {
+    let mut app = App::new();
+    insert_all(&mut app);
+    app
+}
+
+/// An app holding only [`Count`], for the counting systems.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn counting_app() -> App {
+    let mut app = App::new();
+    app.insert_resource(Count(0));
+    app
+}
+
+/// `event/one_type_1000/systems_N`: a [`counting_app`] with `systems`
+/// counting systems on `Ev0`.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn one_type_app(systems: usize) -> App {
+    let mut app = counting_app();
+    listen(&mut app, 0, systems);
+    app
+}
+
+/// One `event/one_type_1000` iteration: 1000 `Ev0`s, then settle.
+#[cfg(any(feature = "old", feature = "new"))]
+#[inline]
+pub fn one_type_1000(app: &mut App) {
+    for i in 0..1000 {
+        send_n::<0>(app, i);
+    }
+    settle(app);
+}
+
+/// `event/interleaved_16x1000`: a [`counting_app`] with one counting
+/// system on each of `Ev0`..`Ev15`.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn interleaved_app() -> App {
+    let mut app = counting_app();
+    for n in 0..16 {
+        listen(&mut app, n, 1);
+    }
+    app
+}
+
+/// One `event/interleaved_16x1000` iteration: 1000 rounds of `Ev0`..`Ev15`,
+/// then settle.
+#[cfg(any(feature = "old", feature = "new"))]
+#[inline]
+pub fn interleaved_16x1000(app: &mut App) {
+    for i in 0..1000 {
+        send_n::<0>(app, i);
+        send_n::<1>(app, i);
+        send_n::<2>(app, i);
+        send_n::<3>(app, i);
+        send_n::<4>(app, i);
+        send_n::<5>(app, i);
+        send_n::<6>(app, i);
+        send_n::<7>(app, i);
+        send_n::<8>(app, i);
+        send_n::<9>(app, i);
+        send_n::<10>(app, i);
+        send_n::<11>(app, i);
+        send_n::<12>(app, i);
+        send_n::<13>(app, i);
+        send_n::<14>(app, i);
+        send_n::<15>(app, i);
+    }
+    settle(app);
+}
+
+/// `event/chain_1000`: a [`counting_app`] with the [`Chain`] system.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn chain_app() -> App {
+    let mut app = counting_app();
+    listen_chain(&mut app);
+    app
+}
+
+/// One `event/chain_1000` iteration: `Chain(999)` down to `Chain(0)`, 1000
+/// events, each sent by the system of the one before.
+#[cfg(any(feature = "old", feature = "new"))]
+#[inline]
+pub fn chain_1000(app: &mut App) {
+    send_chain(app, 999);
+    settle(app);
+}
+
+/// `drain/idle_64` and `drain/all_64`: a [`full_app`] plus [`Count`], with
+/// an `OnChanged` system on each resource, settled once so the inserts'
+/// changed flags are gone.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn listened_app() -> App {
+    let mut app = full_app();
+    app.insert_resource(Count(0));
+    listen_changed_all(&mut app);
+    settle(&mut app);
+    app
+}
+
+/// `drain/untracked_64`: a [`full_app`] plus [`Count`] with no
+/// `OnChanged` systems, settled once so the inserts' changed flags are
+/// gone.
+#[cfg(any(feature = "old", feature = "new"))]
+pub fn untracked_app() -> App {
+    let mut app = full_app();
+    app.insert_resource(Count(0));
+    settle(&mut app);
+    app
+}
+
+/// One `drain/all_64` or `drain/untracked_64` iteration: write each of
+/// `R0`..`R63`, then settle.
+#[cfg(any(feature = "old", feature = "new"))]
+#[inline]
+pub fn write_all_and_settle(app: &mut App) {
+    write_all(app);
+    settle(app);
+}
+
 /// A replaceable call: the letters in `query`. New side only; the old
 /// `app` has no calls.
 #[cfg(all(feature = "new", not(feature = "old")))]

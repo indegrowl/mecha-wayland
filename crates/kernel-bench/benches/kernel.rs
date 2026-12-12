@@ -4,21 +4,15 @@ mod scenarios {
 
     use criterion::{BatchSize, Criterion, criterion_group};
     use kernel_bench::{
-        App, Count, R0, R1, R2, READERS, Res, ResMut, evict, insert_all, listen, listen_chain,
-        listen_changed_all, send_chain, send_n, settle, shuffled, write_all,
+        App, R0, R1, R2, READERS, Res, ResMut, chain_1000, chain_app, evict, full_app, insert_all,
+        interleaved_16x1000, interleaved_app, listened_app, one_type_1000, one_type_app, settle,
+        shuffled, untracked_app, write_all_and_settle,
     };
 
     fn app(c: &mut Criterion) {
         let mut group = c.benchmark_group("app");
         group.bench_function("new", |b| b.iter(|| black_box(App::new())));
         group.finish();
-    }
-
-    /// An app holding `R0`..`R63`.
-    fn full_app() -> App {
-        let mut app = App::new();
-        insert_all(&mut app);
-        app
     }
 
     fn resource(c: &mut Criterion) {
@@ -98,82 +92,25 @@ mod scenarios {
         group.finish();
     }
 
-    /// An app holding only [`Count`], for the counting systems.
-    fn counting_app() -> App {
-        let mut app = App::new();
-        app.insert_resource(Count(0));
-        app
-    }
-
     fn event(c: &mut Criterion) {
         let mut group = c.benchmark_group("event");
 
         for systems in [1, 2, 4, 10] {
-            let mut app = counting_app();
-            listen(&mut app, 0, systems);
+            let mut app = one_type_app(systems);
             group.bench_function(format!("one_type_1000/systems_{systems}"), |b| {
-                b.iter(|| {
-                    let app = black_box(&mut app);
-                    for i in 0..1000 {
-                        send_n::<0>(app, i);
-                    }
-                    settle(app);
-                })
+                b.iter(|| one_type_1000(black_box(&mut app)))
             });
         }
 
-        let mut app = counting_app();
-        for n in 0..16 {
-            listen(&mut app, n, 1);
-        }
+        let mut app = interleaved_app();
         group.bench_function("interleaved_16x1000", |b| {
-            b.iter(|| {
-                let app = black_box(&mut app);
-                for i in 0..1000 {
-                    send_n::<0>(app, i);
-                    send_n::<1>(app, i);
-                    send_n::<2>(app, i);
-                    send_n::<3>(app, i);
-                    send_n::<4>(app, i);
-                    send_n::<5>(app, i);
-                    send_n::<6>(app, i);
-                    send_n::<7>(app, i);
-                    send_n::<8>(app, i);
-                    send_n::<9>(app, i);
-                    send_n::<10>(app, i);
-                    send_n::<11>(app, i);
-                    send_n::<12>(app, i);
-                    send_n::<13>(app, i);
-                    send_n::<14>(app, i);
-                    send_n::<15>(app, i);
-                }
-                settle(app);
-            })
+            b.iter(|| interleaved_16x1000(black_box(&mut app)))
         });
 
-        // `Chain(999)` down to `Chain(0)`: 1000 events, each sent by the
-        // system of the one before.
-        let mut app = counting_app();
-        listen_chain(&mut app);
-        group.bench_function("chain_1000", |b| {
-            b.iter(|| {
-                let app = black_box(&mut app);
-                send_chain(app, 999);
-                settle(app);
-            })
-        });
+        let mut app = chain_app();
+        group.bench_function("chain_1000", |b| b.iter(|| chain_1000(black_box(&mut app))));
 
         group.finish();
-    }
-
-    /// [`full_app`] with an `OnChanged` system on each resource, settled
-    /// once so the inserts' changed flags are gone.
-    fn listened_app() -> App {
-        let mut app = full_app();
-        app.insert_resource(Count(0));
-        listen_changed_all(&mut app);
-        settle(&mut app);
-        app
     }
 
     fn drain(c: &mut Criterion) {
@@ -184,11 +121,14 @@ mod scenarios {
 
         let mut app = listened_app();
         group.bench_function("all_64", |b| {
-            b.iter(|| {
-                let app = black_box(&mut app);
-                write_all(app);
-                settle(app);
-            })
+            b.iter(|| write_all_and_settle(black_box(&mut app)))
+        });
+
+        // The same writes with nothing listening: what the changed flags
+        // cost on their own.
+        let mut app = untracked_app();
+        group.bench_function("untracked_64", |b| {
+            b.iter(|| write_all_and_settle(black_box(&mut app)))
         });
 
         group.finish();

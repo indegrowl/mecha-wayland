@@ -29,6 +29,9 @@ ci:
     cargo clippy -p kernel-bench --all-targets --features old -- -D warnings
     cargo clippy -p kernel-bench --all-targets --features new -- -D warnings
     cargo test -p kernel -p kernel-derive -p shm -p kernel-testkit
+    # Each bench scenario does the same work on both sides.
+    cargo test -p kernel-bench --features old
+    cargo test -p kernel-bench --features new
     bash scripts/test-bench-ratios.sh
     cargo bench -p kernel-bench --features old --no-run
     cargo bench -p kernel-bench --features new --no-run
@@ -40,5 +43,6 @@ setup:
 
 # Bench the old app against the kernel on the Comet: run by hand, never on
 # CI. Optional FILTER picks benchmarks by name.
+[positional-arguments]
 bench-comet *FILTER:
-    scripts/bench-comet.sh {{FILTER}}
+    scripts/bench-comet.sh "$@"

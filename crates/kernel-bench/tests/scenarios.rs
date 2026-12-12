@@ -1,0 +1,59 @@
+//! Each bench scenario's setup and one iteration, checked by the work it
+//! does: the [`Count`] its counting systems add. Runs on either side
+//! (`--features old` or `--features new`), so both bench the same work.
+
+#![cfg(any(feature = "old", feature = "new"))]
+
+use kernel_bench::{
+    App, Count, chain_1000, chain_app, interleaved_16x1000, interleaved_app, listened_app,
+    one_type_1000, one_type_app, settle, untracked_app, write_all_and_settle,
+};
+
+/// How much `Count` grows when `iteration` runs once on `app`.
+fn count_delta(app: &mut App, iteration: fn(&mut App)) -> u64 {
+    let before = app.resource::<Count>().0;
+    iteration(app);
+    app.resource::<Count>().0 - before
+}
+
+#[test]
+fn one_type_runs_each_system_on_each_event() {
+    for systems in [1, 2, 4, 10] {
+        let mut app = one_type_app(systems);
+        assert_eq!(
+            count_delta(&mut app, one_type_1000),
+            1000 * systems as u64,
+            "systems_{systems}"
+        );
+    }
+}
+
+#[test]
+fn interleaved_runs_every_event() {
+    let mut app = interleaved_app();
+    assert_eq!(count_delta(&mut app, interleaved_16x1000), 16_000);
+}
+
+#[test]
+fn chain_runs_a_thousand_events() {
+    let mut app = chain_app();
+    assert_eq!(count_delta(&mut app, chain_1000), 1000);
+}
+
+#[test]
+fn an_idle_drain_runs_nothing() {
+    let mut app = listened_app();
+    assert_eq!(count_delta(&mut app, settle), 0);
+}
+
+#[test]
+fn draining_all_runs_each_listener_once() {
+    let mut app = listened_app();
+    assert_eq!(count_delta(&mut app, write_all_and_settle), 64);
+}
+
+#[test]
+fn untracked_writes_run_nothing() {
+    let mut app = untracked_app();
+    assert_eq!(count_delta(&mut app, write_all_and_settle), 0);
+}
