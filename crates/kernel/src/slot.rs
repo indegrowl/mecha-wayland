@@ -20,9 +20,11 @@ pub mod __private {
 
     // What `#[call]` writes calls these.
     pub use crate::call::{call_handle, set_call};
-    pub use crate::event::{EventSchema, Route};
-    // What the derives and `#[call]` write their entries with.
-    pub use kernel_registry::export;
+    pub use crate::event::Route;
+    // What the derives and `#[call]` write their entries and schema impls
+    // with: macros of `kernel-registry`, so their `unsafe` passes the
+    // deriving crate's `forbid(unsafe_code)`.
+    pub use kernel_registry::{EventSchema, export, unsafe_impl_data, unsafe_impl_event_schema};
 
     /// The event slot of `E`, for its registry entry.
     pub fn event_slot<E: crate::Event>() -> u32 {

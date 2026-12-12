@@ -15,9 +15,15 @@
 //! this from a crate that forbids `unsafe`. This crate is the only one that
 //! allows `unsafe`, and uses it for nothing but linkme's attributes.
 //!
+//! The same goes for [`Data`] and [`EventSchema`], `unsafe` traits: a type's
+//! schema is a promise the registry maps memory on, so safe code can't make
+//! it. Their impls are written by [`unsafe_impl_data!`] and
+//! [`unsafe_impl_event_schema!`], here, for the built-in types, the kernel's
+//! `Text<N>` and the derives.
+//!
 //! linkme does not build for wasm32, so there [`EXPORTS`] does not exist and
-//! [`export!`] only type-checks its expression. The schema types and the
-//! hash exist on every target.
+//! [`export!`] only type-checks its expression. The schema types, the hash
+//! and the traits exist on every target.
 
 /// The schema of one type: its name and shape, whether it is plain (fixed
 /// size, no pointers: safe to map), and the hash of its shape.
@@ -147,6 +153,115 @@ macro_rules! export {
         #[cfg(target_family = "wasm")]
         const _: $crate::Export = $e;
     };
+}
+
+/// A type that can be shared with plugins: it has a [`Schema`] the registry
+/// checks across the plugin boundary. Re-exported as `kernel::Data`, whose
+/// docs say what implements it and how.
+///
+/// # Safety
+///
+/// `SCHEMA` truthfully describes the type: its shape is the type's fields,
+/// in order, each with its own `Data` schema. If `SCHEMA.plain`, the type is
+/// `#[repr(C)]` with no padding and every bit pattern of its size is a
+/// valid value: a plugin may map it and write any bytes there.
+///
+/// Only [`unsafe_impl_data!`] writes impls, for the built-in types and for
+/// `#[derive(Data)]` and `#[derive(Resource)]`, which check all of this.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be shared with plugins",
+    label = "not shareable with plugins",
+    note = "use u8..u64, i8..i64, f32, f64, [T; N], Text<N>, String, Vec<T>, Option<T> or a #[derive(Data)] type; or mark the type holding it #[native] to keep it host-only"
+)]
+pub unsafe trait Data: 'static {
+    #[doc(hidden)]
+    const SCHEMA: &'static Schema;
+}
+
+/// The schema of a shared (`pub`, not `#[native]`) event, which
+/// `#[derive(Event)]` writes; re-exported as `kernel::__private::EventSchema`.
+/// Not [`Data`]: an event is copied, never mapped, so it skips `Data`'s
+/// `#[repr(C)]` and padding checks, and must not be a field of a type that
+/// is mapped.
+///
+/// # Safety
+///
+/// `SCHEMA` truthfully describes the type's fields, in order, each with its
+/// own `Data` schema. Its `plain` says nothing about the event's layout.
+/// Only [`unsafe_impl_event_schema!`] writes impls.
+#[doc(hidden)]
+pub unsafe trait EventSchema: 'static {
+    const SCHEMA: &'static Schema;
+}
+
+/// `unsafe impl Data for $ty` with `SCHEMA = $schema`, generic over
+/// `[$generics]`. Defined here, outside every calling crate, so the `unsafe`
+/// passes their `forbid(unsafe_code)`, as for [`export!`]. For the built-in
+/// impls and the derives only: the caller upholds [`Data`]'s contract.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! unsafe_impl_data {
+    ([$($generics:tt)*] $ty:ty => $schema:expr) => {
+        unsafe impl<$($generics)*> $crate::Data for $ty {
+            const SCHEMA: &'static $crate::Schema = $schema;
+        }
+    };
+}
+
+/// `unsafe impl EventSchema for $ty` with `SCHEMA = $schema`, written as
+/// [`unsafe_impl_data!`]. For `#[derive(Event)]` only: the caller upholds
+/// [`EventSchema`]'s contract.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! unsafe_impl_event_schema {
+    ([$($generics:tt)*] $ty:ty => $schema:expr) => {
+        unsafe impl<$($generics)*> $crate::EventSchema for $ty {
+            const SCHEMA: &'static $crate::Schema = $schema;
+        }
+    };
+}
+
+macro_rules! numbers {
+    ($($t:ident => $shape:ident),* $(,)?) => {$(
+        unsafe_impl_data!([] $t => &Schema::new(stringify!($t), Shape::$shape));
+    )*};
+}
+
+numbers! {
+    u8 => U8, u16 => U16, u32 => U32, u64 => U64,
+    i8 => I8, i16 => I16, i32 => I32, i64 => I64,
+    f32 => F32, f64 => F64,
+}
+
+unsafe_impl_data!([] () => &Schema::new("()", Shape::Unit));
+
+unsafe_impl_data!([T: Data, const N: usize] [T; N] => &Schema::new(
+    "Array",
+    Shape::Array {
+        of: T::SCHEMA,
+        len: len_u32(N),
+    },
+));
+
+const STRING: &Schema = &Schema::new("String", Shape::String);
+
+unsafe_impl_data!([] String => STRING);
+
+// Same schema as `String`: a borrowed string goes over as one.
+unsafe_impl_data!([] str => STRING);
+
+unsafe_impl_data!([T: Data] Vec<T> => &Schema::new("Vec", Shape::Vec(T::SCHEMA)));
+
+// Same schema as `Vec<T>`: a borrowed slice goes over as one.
+unsafe_impl_data!([T: Data] [T] => <Vec<T> as Data>::SCHEMA);
+
+unsafe_impl_data!([T: Data] Option<T> => &Schema::new("Option", Shape::Option(T::SCHEMA)));
+
+/// A length as the schema stores it; a longer one fails the build.
+#[doc(hidden)]
+pub const fn len_u32(n: usize) -> u32 {
+    assert!(n <= u32::MAX as usize, "length does not fit in u32");
+    n as u32
 }
 
 const fn plain(shape: &Shape) -> bool {

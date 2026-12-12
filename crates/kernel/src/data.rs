@@ -123,77 +123,41 @@ use kernel_registry::{Schema, Shape};
 /// #[derive(kernel::Data)]
 /// struct G<T>(T);
 /// ```
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` can't be shared with plugins",
-    label = "not shareable with plugins",
-    note = "use u8..u64, i8..i64, f32, f64, [T; N], Text<N>, String, Vec<T>, Option<T> or a #[derive(Data)] type; or mark the type holding it #[native] to keep it host-only"
-)]
-pub trait Data: 'static {
-    #[doc(hidden)]
-    const SCHEMA: &'static Schema;
-}
+///
+/// `Data` is an `unsafe` trait: a type's schema is what plugins map its
+/// memory on, so only the derives and the kernel implement it. A hand
+/// written impl does not compile:
+///
+/// ```compile_fail,E0200
+/// pub struct Ptr(pub Box<u64>);
+///
+/// impl kernel::Data for Ptr {
+///     const SCHEMA: &'static kernel::registry::Schema = <u64 as kernel::Data>::SCHEMA;
+/// }
+/// ```
+///
+/// and `unsafe impl` is refused by `#![forbid(unsafe_code)]`, which every
+/// crate on the kernel keeps:
+///
+/// ```compile_fail
+/// #![forbid(unsafe_code)]
+///
+/// pub struct Ptr(pub Box<u64>);
+///
+/// unsafe impl kernel::Data for Ptr {
+///     const SCHEMA: &'static kernel::registry::Schema = <u64 as kernel::Data>::SCHEMA;
+/// }
+/// ```
+pub use kernel_registry::Data;
 
-macro_rules! numbers {
-    ($($t:ident => $shape:ident),* $(,)?) => {$(
-        impl Data for $t {
-            const SCHEMA: &'static Schema = &Schema::new(stringify!($t), Shape::$shape);
-        }
-    )*};
-}
-
-numbers! {
-    u8 => U8, u16 => U16, u32 => U32, u64 => U64,
-    i8 => I8, i16 => I16, i32 => I32, i64 => I64,
-    f32 => F32, f64 => F64,
-}
-
-impl Data for () {
-    const SCHEMA: &'static Schema = &Schema::new("()", Shape::Unit);
-}
-
-impl<T: Data, const N: usize> Data for [T; N] {
-    const SCHEMA: &'static Schema = &Schema::new(
-        "Array",
-        Shape::Array {
-            of: T::SCHEMA,
-            len: len_u32(N),
-        },
-    );
-}
-
-const STRING: &Schema = &Schema::new("String", Shape::String);
-
-impl Data for String {
-    const SCHEMA: &'static Schema = STRING;
-}
-
-/// Same schema as `String`: a borrowed string goes over as one.
-impl Data for str {
-    const SCHEMA: &'static Schema = STRING;
-}
-
-impl<T: Data> Data for Vec<T> {
-    const SCHEMA: &'static Schema = &Schema::new("Vec", Shape::Vec(T::SCHEMA));
-}
-
-/// Same schema as `Vec<T>`: a borrowed slice goes over as one.
-impl<T: Data> Data for [T] {
-    const SCHEMA: &'static Schema = <Vec<T> as Data>::SCHEMA;
-}
-
-impl<T: Data> Data for Option<T> {
-    const SCHEMA: &'static Schema = &Schema::new("Option", Shape::Option(T::SCHEMA));
-}
-
-impl<const N: usize> Data for Text<N> {
-    const SCHEMA: &'static Schema = &Schema::new("Text", Shape::Text { cap: len_u32(N) });
-}
-
-/// A length as the schema stores it; a longer one fails the build.
-const fn len_u32(n: usize) -> u32 {
-    assert!(n <= u32::MAX as usize, "length does not fit in u32");
-    n as u32
-}
+// `Text` is `#[repr(C)]` over bytes, with no padding, and any bytes are a
+// valid value (`as_str` reads them safely): a truthful plain schema.
+kernel_registry::unsafe_impl_data!([const N: usize] Text<N> => &Schema::new(
+    "Text",
+    Shape::Text {
+        cap: kernel_registry::len_u32(N),
+    },
+));
 
 /// Text of at most `N` bytes, stored inline and padded with NUL, so it is
 /// plain and can be mapped.

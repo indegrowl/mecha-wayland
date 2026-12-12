@@ -7,7 +7,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Data, DeriveInput, Fields, TypeTuple};
 
-/// `impl Data for T` and its checks.
+/// `unsafe impl Data for T`, through `unsafe_impl_data!`, and its checks.
 ///
 /// The schema is named `<package>::T`: `env!("CARGO_PKG_NAME")` expands in
 /// the deriving crate. Each field's schema is `<F as Data>::SCHEMA`, spanned
@@ -25,7 +25,12 @@ pub(crate) fn schema_impl(
     input: &DeriveInput,
     need_repr_c: bool,
 ) -> syn::Result<TokenStream2> {
-    write(kernel, input, need_repr_c, quote!(#kernel::Data))
+    write(
+        kernel,
+        input,
+        need_repr_c,
+        quote!(#kernel::__private::unsafe_impl_data),
+    )
 }
 
 /// An event's schema: `impl EventSchema for T`, never `Data`. Its fields are
@@ -40,17 +45,19 @@ pub(crate) fn event_schema_impl(
         kernel,
         input,
         false,
-        quote!(#kernel::__private::EventSchema),
+        quote!(#kernel::__private::unsafe_impl_event_schema),
     )
 }
 
-/// The schema impl of `schema_trait` for `input`, and with `need_repr_c` the
-/// asserts (only for `Data`, whose `SCHEMA` they read).
+/// The schema impl for `input`, written by `impl_macro` (the
+/// `kernel-registry` macro that writes the `unsafe impl` of `Data` or
+/// `EventSchema`), and with `need_repr_c` the asserts (only for `Data`,
+/// whose `SCHEMA` they read).
 fn write(
     kernel: &TokenStream2,
     input: &DeriveInput,
     need_repr_c: bool,
-    schema_trait: TokenStream2,
+    impl_macro: TokenStream2,
 ) -> syn::Result<TokenStream2> {
     let name = &input.ident;
     if !input.generics.params.is_empty() {
@@ -83,13 +90,10 @@ fn write(
             errors.finish()?;
             let variants = e.variants.iter().map(|v| v.ident.to_string());
             return Ok(quote! {
-                impl #schema_trait for #name {
-                    const SCHEMA: &'static #kernel::registry::Schema =
-                        &#kernel::registry::Schema::new(
-                            #schema_name,
-                            #kernel::registry::Shape::Enum(&[#(#variants),*]),
-                        );
-                }
+                #impl_macro!([] #name => &#kernel::registry::Schema::new(
+                    #schema_name,
+                    #kernel::registry::Shape::Enum(&[#(#variants),*]),
+                ));
             });
         }
         Data::Struct(s) => &s.fields,
@@ -120,13 +124,10 @@ fn write(
         }
     });
     let data_impl = quote! {
-        impl #schema_trait for #name {
-            const SCHEMA: &'static #kernel::registry::Schema =
-                &#kernel::registry::Schema::new(
-                    #schema_name,
-                    #kernel::registry::Shape::Struct(&[#(#entries),*]),
-                );
-        }
+        #impl_macro!([] #name => &#kernel::registry::Schema::new(
+            #schema_name,
+            #kernel::registry::Shape::Struct(&[#(#entries),*]),
+        ));
     };
     if !need_repr_c {
         return Ok(data_impl);

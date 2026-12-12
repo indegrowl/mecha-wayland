@@ -1,8 +1,42 @@
 #![forbid(unsafe_code)]
 //! `kernel-registry` from a crate that forbids `unsafe`, as every kernel
-//! crate does: `export!` must still place its element in the slice.
+//! crate does: `export!` must still place its element in the slice, and
+//! `unsafe_impl_data!` and `unsafe_impl_event_schema!` must still write
+//! their `unsafe impl`s.
 
-use kernel_registry::{Export, Field, Kind, Schema, Shape};
+use kernel_registry::{Data, EventSchema, Export, Field, Kind, Schema, Shape};
+
+/// Plain: `#[repr(C)]`, no padding, any bytes valid.
+#[repr(C)]
+pub struct Pair {
+    pub a: u32,
+    pub b: u32,
+}
+
+kernel_registry::unsafe_impl_data!([] Pair => &Schema::new(
+    "forbid::Pair",
+    Shape::Struct(&[
+        Field { name: "a", ty: <u32 as Data>::SCHEMA },
+        Field { name: "b", ty: <u32 as Data>::SCHEMA },
+    ]),
+));
+
+pub struct Moved {
+    pub to: Pair,
+}
+
+kernel_registry::unsafe_impl_event_schema!([] Moved => &Schema::new(
+    "forbid::Moved",
+    Shape::Struct(&[Field { name: "to", ty: <Pair as Data>::SCHEMA }]),
+));
+
+#[test]
+fn impl_macros_pass_forbid() {
+    assert!(<Pair as Data>::SCHEMA.plain);
+    assert_eq!(<Pair as Data>::SCHEMA.name, "forbid::Pair");
+    assert_eq!(<Moved as EventSchema>::SCHEMA.name, "forbid::Moved");
+    assert!(<Vec<Pair> as Data>::SCHEMA.hash != <Pair as Data>::SCHEMA.hash);
+}
 
 static UNIT: Schema = Schema::new("()", Shape::Unit);
 static U8: Schema = Schema::new("u8", Shape::U8);
