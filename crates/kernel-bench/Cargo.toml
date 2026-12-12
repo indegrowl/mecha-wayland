@@ -1,0 +1,25 @@
+[package]
+name = "kernel-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+# Only `benches/kernel.rs` is a bench; the library just picks the side.
+bench = false
+
+[dependencies]
+app = { workspace = true, optional = true }
+kernel = { workspace = true, optional = true }
+
+[features]
+# Exactly one of these: the side the benches run against.
+old = ["dep:app"]
+new = ["dep:kernel"]
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "kernel"
+harness = false

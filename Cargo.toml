@@ -61,6 +61,7 @@ members = [
     "crates/kernel",
     "crates/shm",
     "crates/kernel-testkit",
+    "crates/kernel-bench",
 ]
 resolver = "3"
 
