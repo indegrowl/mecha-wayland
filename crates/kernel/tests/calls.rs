@@ -216,3 +216,58 @@ fn a_private_call_works() {
     assert_eq!(vault::open(&mut app), 84);
     assert_eq!(logged(&app), ["reveal", "reveal"]);
 }
+
+/// Sets a lint level from inside its body, where its docs go on too.
+#[call]
+fn spare(app: &mut App, unused: u32) -> u32 {
+    #![allow(unused_variables)]
+    //! Counts nothing.
+    log(app, "spare");
+    7
+}
+
+#[test]
+fn inner_attributes_in_the_body_work() {
+    let mut app = app();
+    assert_eq!(spare(&mut app, 1), 7);
+    app.replace::<spare::Call>().with(|_app, given| given);
+    assert_eq!(spare(&mut app, 1), 1);
+    assert_eq!(logged(&app), ["spare"]);
+}
+
+/// Two calls of one module, the second named as the first with
+/// `_builtin` after: what `#[call]` writes for one must not clash with
+/// what it writes for the other.
+mod twins {
+    use kernel::{App, call};
+
+    #[call]
+    pub(crate) fn level(app: &mut App) -> u32 {
+        super::log(app, "level");
+        1
+    }
+
+    #[call]
+    pub(crate) fn level_builtin(app: &mut App) -> u32 {
+        super::log(app, "level_builtin");
+        2
+    }
+}
+
+#[test]
+fn calls_named_alike_are_separate() {
+    let mut app = app();
+    assert_eq!(twins::level(&mut app), 1);
+    assert_eq!(twins::level_builtin(&mut app), 2);
+    app.replace::<twins::level::Call>().with(|_app| 10);
+    assert_eq!(twins::level(&mut app), 10);
+    assert_eq!(twins::level_builtin(&mut app), 2);
+    assert_eq!(
+        app.current::<twins::level_builtin::Call>().call(&mut app),
+        2
+    );
+    assert_eq!(
+        logged(&app),
+        ["level", "level_builtin", "level_builtin", "level_builtin"]
+    );
+}

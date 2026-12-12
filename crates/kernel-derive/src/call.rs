@@ -1,20 +1,21 @@
 //! `#[call]`: a free function made replaceable.
 //!
-//! The function's body moves to a hidden built-in. The function itself
-//! becomes a dispatcher: it runs the replacement held in the call's hidden
-//! handle resource, if one was inserted, else the built-in. A module named
-//! as the function holds `Call`, which names the call to `App::replace`
-//! and `App::current`, and `Replace`, whose `with` has the function's own
-//! parameter types, so that an unannotated closure infers.
+//! The function's body moves to a hidden built-in, an associated function
+//! of the call's hidden handle resource. The function itself becomes a
+//! dispatcher: it runs the replacement held in the handle, if one was
+//! inserted, else the built-in. A module named as the function holds
+//! `Call`, which names the call to `App::replace` and `App::current`, and
+//! `Replace`, whose `with` has the function's own parameter types, so that
+//! an unannotated closure infers.
 
 use proc_macro2::{Span, TokenStream as TokenStream2};
-use quote::{format_ident, quote, quote_spanned};
+use quote::{TokenStreamExt, format_ident, quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Error, FnArg, Ident, ItemFn, Lifetime, Meta, Pat, PatType, Result, ReturnType,
-    Signature, Type, TypeImplTrait, TypeReference, Visibility,
+    AttrStyle, Attribute, Error, FnArg, Ident, ItemFn, Lifetime, Meta, Pat, PatType, Result,
+    ReturnType, Signature, Type, TypeImplTrait, TypeReference, Visibility,
 };
 
 const NOT_GENERIC: &str = "a #[call] function can't be generic: a replacement has one signature";
@@ -45,8 +46,10 @@ pub(crate) fn expand(
     let name = &sig.ident;
     let output = &sig.output;
     let inner_vis = inside_module(&vis);
+    // The one name written beside the function's own. The built-in goes
+    // under it: a name of its own beside the function could be another
+    // call's (`f_builtin` next to `f`).
     let handle = format_ident!("__call_{}", name);
-    let builtin = format_ident!("__call_{}_builtin", name);
     let names: Vec<&Ident> = params.iter().map(|param| param.name).collect();
     let types: Vec<&Type> = params.iter().map(|param| &*param.whole.ty).collect();
     let app = names[0];
@@ -60,16 +63,30 @@ pub(crate) fn expand(
     // A local of the dispatcher's that no parameter's name can capture.
     let replacement = Ident::new("replacement", Span::mixed_site());
 
-    // Lint levels follow the body into the built-in. The dispatcher keeps
-    // every attribute, an `expect` as an `allow`: what it expects of the
-    // body is met in the built-in, not here.
-    let body_attrs = attrs.iter().filter(|attr| is_lint(attr));
+    // Lint levels follow the body into the built-in: the ones before the
+    // function go before the built-in, and the inner attributes
+    // (`#![allow(…)]`, `//!`), which syn lifts out of the body, go back
+    // into it, the one place they are allowed. The dispatcher keeps every
+    // attribute, an inner one as an outer one, and an `expect` as an
+    // `allow`: what it expects of the body is met in the built-in, not
+    // here.
+    let (inner_attrs, outer_attrs): (Vec<&Attribute>, Vec<&Attribute>) = attrs
+        .iter()
+        .partition(|attr| matches!(attr.style, AttrStyle::Inner(_)));
+    let body_attrs = outer_attrs.iter().filter(|attr| is_lint(attr));
     let kept_attrs = attrs.iter().map(|attr| match &attr.meta {
         Meta::List(list) if list.path.is_ident("expect") => {
             let lints = &list.tokens;
             quote!(#[allow(#lints)])
         }
+        meta if matches!(attr.style, AttrStyle::Inner(_)) => quote!(#[#meta]),
         _ => quote!(#attr),
+    });
+    // The body in its own braces, for errors reported at them.
+    let mut body = TokenStream2::new();
+    block.brace_token.surround(&mut body, |body| {
+        body.append_all(&inner_attrs);
+        body.append_all(&block.stmts);
     });
 
     let shown = name.unraw();
@@ -100,12 +117,12 @@ pub(crate) fn expand(
             #vis fn call(&self, #(#names: #types),*) #output {
                 (self.0)(#(#names),*)
             }
-        }
 
-        #[doc(hidden)]
-        #[allow(dead_code)]
-        #(#body_attrs)*
-        fn #builtin(#(#builtin_params),*) #output #block
+            #[doc(hidden)]
+            #[allow(dead_code)]
+            #(#body_attrs)*
+            fn __builtin(#(#builtin_params),*) #output #body
+        }
 
         #(#kept_attrs)*
         #[doc = ""]
@@ -114,7 +131,7 @@ pub(crate) fn expand(
         #vis fn #name(#(#names: #types),*) #output {
             match #kernel::__private::call_handle::<#handle>(#app_ref) {
                 ::std::option::Option::Some(#replacement) => #replacement.call(#(#names),*),
-                ::std::option::Option::None => #builtin(#(#names),*),
+                ::std::option::Option::None => #handle::__builtin(#(#names),*),
             }
         }
 
@@ -149,7 +166,7 @@ pub(crate) fn expand(
             }
 
             fn __builtin() -> #handle {
-                #handle(::std::rc::Rc::new(#builtin))
+                #handle(::std::rc::Rc::new(#handle::__builtin))
             }
         }
     })
@@ -480,7 +497,7 @@ mod tests {
             fn ping(app: &mut App) {}
         });
         let builtin = out
-            .split("fn __call_ping_builtin")
+            .split("fn __builtin")
             .next()
             .and_then(|before| before.rsplit("# [doc (hidden)]").next())
             .expect("the built-in's attributes");
@@ -493,7 +510,7 @@ mod tests {
         let dispatcher = out
             .split("fn ping")
             .next()
-            .and_then(|before| before.rsplit("fn __call_ping_builtin").next())
+            .and_then(|before| before.rsplit("fn __builtin").next())
             .expect("the dispatcher's attributes");
         assert!(dispatcher.contains("# [allow (unused_variables)]"));
         assert!(dispatcher.contains("# [inline]") && dispatcher.contains("Docs."));
@@ -502,5 +519,53 @@ mod tests {
             "{dispatcher}"
         );
         assert!(!dispatcher.contains("expect"), "{dispatcher}");
+    }
+
+    #[test]
+    fn inner_attributes_stay_inside_the_body() {
+        let out = expand(
+            &quote!(::kernel),
+            TokenStream2::new(),
+            quote! {
+                fn ping(app: &mut App, spare: u32) {
+                    #![allow(unused_variables)]
+                    #![expect(clippy::needless_pass_by_ref_mut)]
+                    //! Inner docs.
+                    let unused = 1;
+                }
+            },
+        )
+        .expect("accepted");
+        syn::parse2::<syn::File>(out.clone()).expect("items, with no inner attribute between");
+        let out = out.to_string();
+        let body = out
+            .split("fn __builtin")
+            .nth(1)
+            .and_then(|after| after.split("let unused").next())
+            .expect("the built-in, up to its first statement");
+        assert!(body.contains("{ # ! [allow (unused_variables)]"), "{body}");
+        assert!(body.contains("# ! [expect ("), "{body}");
+        let dispatcher = out
+            .split("fn ping")
+            .next()
+            .and_then(|before| before.rsplit("let unused").next())
+            .expect("the dispatcher's attributes");
+        assert!(!dispatcher.contains("# !"), "{dispatcher}");
+        assert!(
+            dispatcher.contains("# [allow (unused_variables)]"),
+            "{dispatcher}"
+        );
+        assert!(
+            dispatcher.contains("# [allow (clippy :: needless_pass_by_ref_mut)]"),
+            "{dispatcher}"
+        );
+        assert!(dispatcher.contains("Inner docs."), "{dispatcher}");
+    }
+
+    #[test]
+    fn the_builtin_is_named_under_the_handle() {
+        let out = accepts(quote! { fn ping(app: &mut App) {} });
+        assert!(!out.contains("__call_ping_builtin"), "{out}");
+        assert!(out.contains("__call_ping :: __builtin"), "{out}");
     }
 }
