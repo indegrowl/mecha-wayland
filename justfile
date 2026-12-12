@@ -21,3 +21,8 @@ check: fmt-check test
 setup:
     ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit
     @echo "pre-commit hook installed"
+
+# Bench the old app against the kernel on the Comet: run by hand, never on
+# CI. Optional FILTER picks benchmarks by name.
+bench-comet *FILTER:
+    scripts/bench-comet.sh {{FILTER}}

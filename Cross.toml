@@ -1,0 +1,5 @@
+# `cross bench -p kernel-bench --target aarch64-unknown-linux-gnu` builds the
+# kernel benches for the Comet (aarch64 Fedora 44); `just bench-comet` drives
+# it. See cross/aarch64.Dockerfile.
+[target.aarch64-unknown-linux-gnu]
+dockerfile = { file = "cross/aarch64.Dockerfile", context = "cross" }
