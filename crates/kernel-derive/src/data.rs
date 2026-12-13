@@ -21,8 +21,9 @@ pub(crate) const NO_TUPLE: &str =
 /// the trait's message.
 ///
 /// With `need_repr_c` (resources and `Data` structs), a struct whose fields
-/// are all plain must be `#[repr(C)]` and have no padding: two `const`
-/// asserts, which only fire when the schema is plain.
+/// are all plain must be `#[repr(C)]`, have no padding and be aligned to at
+/// most 64 bytes: `const` asserts, which only fire when the schema is plain.
+/// `packed` is refused outright: the schema describes C layout.
 ///
 /// Refused before any type check: generics, unions, enums with data, and a
 /// tuple anywhere in a field's type (`()` is `Data` for call results only).
@@ -136,8 +137,16 @@ fn write(
         return Ok(data_impl);
     }
 
+    if let Some(attr) = input.attrs.iter().find(|a| is_repr_packed(a)) {
+        return Err(syn::Error::new_spanned(
+            attr,
+            format!("{name} can't be packed: plugins read it with C layout"),
+        ));
+    }
     let has_repr_c = input.attrs.iter().any(is_repr_c);
     let repr_message = format!("add #[repr(C)] to {name}: plugins share it in place");
+    let align_message =
+        format!("{name} is aligned over 64 bytes: mapped data sits at 64-byte offsets");
     let padding_message =
         format!("{name} has padding: reorder the fields or add explicit padding fields");
     let sizes = fields.iter().map(|f| {
@@ -156,26 +165,42 @@ fn write(
                 || ::core::mem::size_of::<#name>() == 0 #(+ #sizes)*,
             #padding_message
         );
+        const _: () = ::core::assert!(
+            !<#name as #kernel::Data>::SCHEMA.plain || ::core::mem::align_of::<#name>() <= 64,
+            #align_message
+        );
     })
 }
 
 /// Whether `attr` is a `#[repr(...)]` that lists `C`.
 fn is_repr_c(attr: &syn::Attribute) -> bool {
+    repr_lists(attr, "C")
+}
+
+/// Whether `attr` is a `#[repr(...)]` that lists `packed` or `packed(n)`.
+fn is_repr_packed(attr: &syn::Attribute) -> bool {
+    repr_lists(attr, "packed")
+}
+
+/// Whether `attr` is a `#[repr(...)]` that lists `ident`, with or without
+/// arguments.
+fn repr_lists(attr: &syn::Attribute, ident: &str) -> bool {
     if !attr.path().is_ident("repr") {
         return false;
     }
-    let mut c = false;
-    // Other reprs (`packed`, `align(n)`) may carry arguments: skip them.
+    let mut found = false;
     let _ = attr.parse_nested_meta(|meta| {
-        if meta.path.is_ident("C") {
-            c = true;
-        } else if meta.input.peek(syn::token::Paren) {
+        if meta.path.is_ident(ident) {
+            found = true;
+        }
+        // `packed(n)` and `align(n)` carry arguments: skip them.
+        if meta.input.peek(syn::token::Paren) {
             let _content;
             syn::parenthesized!(_content in meta.input);
         }
         Ok(())
     });
-    c
+    found
 }
 
 /// The first tuple type (including `()`) at any depth of a type.

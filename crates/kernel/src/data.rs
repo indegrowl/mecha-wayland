@@ -111,6 +111,35 @@ use kernel_registry::{Schema, Shape};
 /// }
 /// ```
 ///
+/// `packed` is refused: the schema describes C layout, so a plugin would
+/// read the fields at the wrong offsets ("Tight can't be packed: plugins
+/// read it with C layout").
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// #[repr(C, packed)]
+/// pub struct Tight {
+///     a: u8,
+///     b: u32,
+/// }
+/// ```
+///
+/// Mapped data sits at 64-byte-aligned offsets, so its alignment can't be
+/// over 64 ("Wide is aligned over 64 bytes: mapped data sits at 64-byte
+/// offsets"), counting nested fields.
+///
+/// ```compile_fail
+/// #[derive(kernel::Resource)]
+/// #[repr(C, align(128))]
+/// pub struct Wide([u8; 128]);
+/// ```
+///
+/// ```
+/// #[derive(kernel::Resource)]
+/// #[repr(C, align(64))]
+/// pub struct Line([u8; 64]);
+/// ```
+///
 /// An enum carrying data ("an enum shared with plugins can't carry data")
 /// and a generic type ("a generic type can't be shared with plugins") are
 /// refused:
@@ -166,29 +195,42 @@ kernel_registry::unsafe_impl_data!([const N: usize] Text<N> => &Schema::new(
 /// plain and can be mapped.
 ///
 /// Plugins write mapped memory, so any bytes can be in it: [`Text::as_str`]
-/// reads them safely.
+/// reads them safely, and equality and hashing go by what it reads, so bytes
+/// past the first NUL or after broken UTF-8 don't count.
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 pub struct Text<const N: usize>([u8; N]);
 
-/// [`Text::new`] got a string longer than the text holds.
-#[derive(Debug, PartialEq, Eq)]
-pub struct TextTooLong;
+/// Why [`Text::new`] refused a string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextError {
+    /// Longer than the text holds.
+    TooLong,
+    /// Has a NUL, which would end the text early.
+    Nul,
+}
 
-impl fmt::Display for TextTooLong {
+impl fmt::Display for TextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("text too long")
+        f.write_str(match self {
+            TextError::TooLong => "text too long",
+            TextError::Nul => "text has a NUL",
+        })
     }
 }
 
-impl std::error::Error for TextTooLong {}
+impl std::error::Error for TextError {}
 
 impl<const N: usize> Text<N> {
-    /// `s` padded with NUL, or [`TextTooLong`] if it is over `N` bytes.
-    pub fn new(s: &str) -> Result<Self, TextTooLong> {
+    /// `s` padded with NUL; [`TextError::TooLong`] if it is over `N` bytes,
+    /// [`TextError::Nul`] if it has a NUL.
+    pub fn new(s: &str) -> Result<Self, TextError> {
         let src = s.as_bytes();
         if src.len() > N {
-            return Err(TextTooLong);
+            return Err(TextError::TooLong);
+        }
+        if src.contains(&0) {
+            return Err(TextError::Nul);
         }
         let mut bytes = [0; N];
         bytes[..src.len()].copy_from_slice(src);
@@ -209,6 +251,20 @@ impl<const N: usize> Text<N> {
     #[doc(hidden)]
     pub fn from_bytes(b: [u8; N]) -> Self {
         Text(b)
+    }
+}
+
+impl<const N: usize> PartialEq for Text<N> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl<const N: usize> Eq for Text<N> {}
+
+impl<const N: usize> std::hash::Hash for Text<N> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
     }
 }
 

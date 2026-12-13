@@ -30,7 +30,7 @@ mod table;
 
 pub use app::App;
 pub use call::{Call, call};
-pub use data::{Data, Text, TextTooLong};
+pub use data::{Data, Text, TextError};
 pub use event::{Event, OnChanged};
 pub use kernel_derive::Data;
 pub use kernel_derive::Event;
